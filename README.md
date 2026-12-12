@@ -49,6 +49,12 @@ npm run dev               # http://localhost:3000
 
 > Change these passwords before going live.
 
+> **Roles all showing "customer" / Super Admin dashboard blocked?** The seed's role
+> step can be skipped by a partial or aborted script run. Fix it in one step:
+> Supabase Dashboard → SQL Editor → paste **`database/fix-roles.sql`** → Run.
+> It is idempotent and fails loudly if anything is still wrong. Then log out and
+> back in so the app picks up the fresh role.
+
 ## Deploy to Vercel
 
 The repo ships with `vercel.json` (Vite framework preset + SPA rewrites).

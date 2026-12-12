@@ -40,6 +40,11 @@ export function AuthProvider({ children }) {
       }
       setPermissions(granted)
     } else {
+      if (result.error) {
+        // Surface profile-load problems (e.g. wrong role data, RLS issues) in
+        // the console instead of silently downgrading the user to "customer".
+        console.warn('MT Aura: profile load failed —', result.error)
+      }
       // Profile row missing (e.g. trigger absent) — build a minimal local profile
       setProfile({
         id: user.id,

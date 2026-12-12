@@ -1490,6 +1490,25 @@ begin
 end;
 $$;
 
+-- ── VERIFICATION: demo roles must be correct or the whole script fails ──────
+--    Prevents the silent "everyone is a customer" state where role alignment
+--    didn't take effect (e.g. partial or aborted run).
+do $verify_demo_roles$
+declare
+  v_bad int;
+begin
+  select count(*) into v_bad
+  from public.profiles
+  where (email = 'superadmin@mtaura.com' and (role is distinct from 'super_admin' or status is distinct from 'active'))
+     or (email = 'admin@mtaura.com'      and (role is distinct from 'admin'      or status is distinct from 'active'))
+     or (email = 'customer@mtaura.com'   and (role is distinct from 'customer'   or status is distinct from 'active'));
+  if v_bad > 0 then
+    raise exception 'MT Aura seed verification FAILED: % demo profile(s) have the wrong role. Run database/fix-roles.sql in the SQL Editor, then re-run this file if needed.', v_bad;
+  end if;
+  raise notice 'MT Aura seed: demo roles verified (superadmin -> super_admin, admin -> admin, customer -> customer).';
+end
+$verify_demo_roles$;
+
 -- Default page grants for the demo administrator (Super Admin can change
 -- these per admin from the console → Page Access).
 insert into public.admin_permissions (admin_id, permission)
