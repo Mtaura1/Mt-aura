@@ -46,6 +46,11 @@
 --    customer@mtaura.com    → /account       (Customer dashboard)
 -- ============================================================================
 
+-- ATOMIC RUN: everything below executes as ONE transaction. If any statement
+-- fails, the whole script rolls back and your database stays untouched —
+-- no more half-installed states.
+begin;
+
 -- ============================================================================
 -- 00 · PRE-FLIGHT CLEANUP (drops every MT Aura object from earlier installs)
 -- ============================================================================
@@ -1468,6 +1473,18 @@ begin
     raise notice 'MT Aura seed: email identity for customer@mtaura.com skipped (%)', sqlerrm;
   end;
 
+  -- Backfill: create profile rows for any user that signed up earlier.
+  -- MUST run BEFORE the role alignment below: this file drops + recreates all
+  -- tables on every run, so `profiles` is EMPTY at this point on a fresh
+  -- install and a role UPDATE placed earlier would match 0 rows — the cause
+  -- of the "everyone is a customer" bug.
+  insert into public.profiles (id, email, full_name, phone, role, status)
+  select u.id, coalesce(u.email, ''),
+         coalesce(u.raw_user_meta_data->>'full_name', split_part(coalesce(u.email, 'x@y.z'), '@', 1)),
+         coalesce(u.raw_user_meta_data->>'phone', ''), 'customer', 'active'
+  from auth.users u
+  on conflict (id) do nothing;
+
   -- Align roles + role_id (runs as postgres → the protection trigger allows it)
   update public.profiles p
     set role = case when p.email = 'superadmin@mtaura.com' then 'super_admin'
@@ -1479,14 +1496,6 @@ begin
                                        else 'customer' end),
         status = 'active'
     where p.email in ('superadmin@mtaura.com', 'admin@mtaura.com', 'customer@mtaura.com');
-
-  -- Backfill: create profile rows for any user that signed up earlier
-  insert into public.profiles (id, email, full_name, phone, role, status)
-  select u.id, coalesce(u.email, ''),
-         coalesce(u.raw_user_meta_data->>'full_name', split_part(coalesce(u.email, 'x@y.z'), '@', 1)),
-         coalesce(u.raw_user_meta_data->>'phone', ''), 'customer', 'active'
-  from auth.users u
-  on conflict (id) do nothing;
 end;
 $$;
 
@@ -2230,3 +2239,5 @@ begin
   raise notice '==================================================';
 end;
 $$;
+
+commit;
