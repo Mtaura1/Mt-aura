@@ -116,7 +116,7 @@ begin
   end if;
 
   if coalesce(p_subtotal, 0) < v_coupon.min_subtotal then
-    raise exception 'This coupon requires a minimum subtotal of Rs %.';
+    raise exception 'This coupon requires a minimum subtotal of Rs %.', v_coupon.min_subtotal;
   end if;
 
   v_discount :=
