@@ -79,6 +79,25 @@ vercel --prod     # deploy to production
 
 After the first deploy, remember to re-run `vercel --prod` (or trigger a redeploy) so the env vars are baked into the build.
 
+## Troubleshooting — "Network error — check your internet connection or Supabase project status"
+
+This message almost always means the two environment variables were **missing or invalid when the app was built** — Vite reads `VITE_*` variables at build time, not runtime. The app now shows a **"Supabase configuration required"** screen naming the exact problem.
+
+Variables to set (Supabase Dashboard → **Settings → API**):
+
+```
+VITE_SUPABASE_URL=https://<your-project-ref>.supabase.co
+VITE_SUPABASE_ANON_KEY=<your-full-anon-public-key>
+```
+
+Checklist:
+
+1. **Vercel:** Settings → Environment Variables → add **both** variables for Production *and* Preview → **Deployments → Redeploy**. Adding variables without redeploying changes nothing.
+2. **No quotes, no spaces**: the value must be exactly `https://….supabase.co` — not `"https://…"` or ` https://…`.
+3. **Full key**: paste the complete `anon` `public` key (a long JWT starting with `eyJ…`), not the service-role key.
+4. **Paused project**: free-tier Supabase projects pause after ~1 week of inactivity — restore it from the Supabase dashboard (the auth health endpoint then returns 200 again).
+5. **Database not migrated**: run `database/schema.sql` in the Supabase SQL Editor once.
+
 ## Tech stack
 
 React 18 · Vite 5 · Tailwind CSS 3 · Supabase JS v2 (auth, database, RLS) · React Router 6 · Lucide icons · Vercel-ready.

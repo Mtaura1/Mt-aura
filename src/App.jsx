@@ -1,5 +1,7 @@
 import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom'
 import { useEffect } from 'react'
+import { supabaseConfig } from './lib/supabase'
+import ConfigRequired from './components/shared/ConfigRequired'
 import { ToastProvider } from './context/ToastContext'
 import { AuthProvider } from './context/AuthContext'
 import { CartProvider } from './context/CartContext'
@@ -81,6 +83,12 @@ function ScrollToTop() {
 }
 
 export default function App() {
+  // Fail fast with an actionable setup screen when the Supabase variables are
+  // missing/malformed in this build (e.g. deployed before env vars were set).
+  if (!supabaseConfig.ok) {
+    return <ConfigRequired config={supabaseConfig} />
+  }
+
   return (
     <ToastProvider>
       <AuthProvider>
