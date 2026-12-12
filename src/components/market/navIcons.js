@@ -1,0 +1,45 @@
+import {
+  LayoutGrid, Package, ShoppingCart, Heart, Star, User, MapPin, RotateCcw,
+  Bell, LifeBuoy, Settings, Boxes, ClipboardList, Users, PackageOpen,
+  MessageSquareText, BarChart3, FileText, ShieldCheck, KeyRound,
+  FolderTree, CreditCard, Undo2, Tag, Image, LineChart, ScrollText,
+  Wrench, LayoutDashboard, Store, UserCog, Lock,
+} from 'lucide-react'
+
+/** Icon registry referenced by dashboard navigation configs. */
+const icons = {
+  grid: LayoutGrid,
+  package: Package,
+  cart: ShoppingCart,
+  heart: Heart,
+  star: Star,
+  user: User,
+  map: MapPin,
+  rotate: RotateCcw,
+  bell: Bell,
+  help: LifeBuoy,
+  settings: Settings,
+  boxes: Boxes,
+  clipboard: ClipboardList,
+  users: Users,
+  packageOpen: PackageOpen,
+  message: MessageSquareText,
+  chart: BarChart3,
+  file: FileText,
+  shield: ShieldCheck,
+  key: KeyRound,
+  folder: FolderTree,
+  creditCard: CreditCard,
+  undo: Undo2,
+  tag: Tag,
+  image: Image,
+  lineChart: LineChart,
+  scroll: ScrollText,
+  wrench: Wrench,
+  dashboard: LayoutDashboard,
+  store: Store,
+  userCog: UserCog,
+  lock: Lock,
+}
+
+export default icons

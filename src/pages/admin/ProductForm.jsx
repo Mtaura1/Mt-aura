@@ -1,0 +1,509 @@
+import { useEffect, useState } from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
+import {
+  Save,
+  X,
+  Tag,
+  DollarSign,
+  Boxes,
+  Image as ImageIcon,
+  Link2,
+  Trash2,
+  Plus,
+  Lock,
+  Wand2,
+  BadgePercent,
+  PackageSearch,
+} from 'lucide-react'
+import {
+  Card,
+  CardHeader,
+  PageHeader,
+  Field,
+  Input,
+  Textarea,
+  Select,
+  Button,
+  Toggle,
+  Skeleton,
+  EmptyState,
+  Badge,
+  ImageUploader,
+} from '../../components/ui'
+import { adminService } from '../../services/adminService'
+import { marketService } from '../../services/marketService'
+import { useAuth } from '../../context/AuthContext'
+import { useToast } from '../../context/ToastContext'
+import { slugify, generateSKU, discountPercent } from '../../utils/format'
+import { isRequired, isPositiveNumber, isNumber, isUrl, validateForm } from '../../utils/validate'
+import { PRODUCT_STATUSES, LOW_STOCK_THRESHOLD } from '../../constants'
+
+const MAX_IMAGES = 6
+
+const DEFAULT_VALUES = {
+  name: '',
+  slug: '',
+  description: '',
+  category_id: '',
+  price: '',
+  compare_price: '',
+  sku: '',
+  stock: '0',
+  low_stock_threshold: String(LOW_STOCK_THRESHOLD),
+  status: 'draft',
+  featured: false,
+}
+
+function SectionTitle({ icon: Icon, title, subtitle }) {
+  return (
+    <div className="flex items-center gap-2.5">
+      <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-admin-softer text-admin">
+        <Icon className="h-[18px] w-[18px]" />
+      </span>
+      <div>
+        <h3 className="text-sm font-bold text-ink-900">{title}</h3>
+        {subtitle && <p className="text-xs text-ink-400">{subtitle}</p>}
+      </div>
+    </div>
+  )
+}
+
+/** Create + edit product form for admins (route /admin/products/new and /admin/products/:id/edit). */
+export default function ProductForm() {
+  const { id } = useParams()
+  const isEdit = Boolean(id)
+  const navigate = useNavigate()
+  const { profile, hasPermission } = useAuth()
+  const adminId = profile?.role === 'admin' ? profile.id : null
+  const toast = useToast()
+
+  const [values, setValues] = useState(DEFAULT_VALUES)
+  const [images, setImages] = useState([''])
+  const [imgErrors, setImgErrors] = useState([null])
+  const [errors, setErrors] = useState({})
+  const [categories, setCategories] = useState([])
+  const [loading, setLoading] = useState(isEdit)
+  const [notFound, setNotFound] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [slugTouched, setSlugTouched] = useState(false)
+
+  const requiredPermission = isEdit ? 'products.edit' : 'products.create'
+
+  const set = (key, value) => setValues((v) => ({ ...v, [key]: value }))
+
+  useEffect(() => {
+    marketService.listCategories().then(({ data }) => setCategories(data || []))
+  }, [])
+
+  useEffect(() => {
+    if (!isEdit) return
+    let alive = true
+    adminService.getProduct(id).then((res) => {
+      if (!alive) return
+      if (res.error || !res.data) {
+        setNotFound(true)
+      } else {
+        const p = res.data
+        setValues({
+          name: p.name || '',
+          slug: p.slug || '',
+          description: p.description || '',
+          category_id: p.category_id || '',
+          price: p.price !== null && p.price !== undefined ? String(p.price) : '',
+          compare_price: p.compare_price ? String(p.compare_price) : '',
+          sku: p.sku || '',
+          stock: String(p.stock ?? 0),
+          low_stock_threshold: String(p.low_stock_threshold ?? LOW_STOCK_THRESHOLD),
+          status: p.status || 'draft',
+          featured: !!p.featured,
+        })
+        setImages(p.images?.length ? p.images : [''])
+        setImgErrors((p.images?.length ? p.images : ['']).map(() => null))
+        setSlugTouched(true) // keep the existing slug untouched
+      }
+      setLoading(false)
+    })
+    return () => {
+      alive = false
+    }
+  }, [id, isEdit])
+
+  const handleNameChange = (value) => {
+    setValues((v) => ({
+      ...v,
+      name: value,
+      slug: slugTouched ? v.slug : slugify(value),
+    }))
+  }
+
+  const updateImage = (index, value) => {
+    setImages((prev) => prev.map((u, i) => (i === index ? value : u)))
+    setImgErrors((prev) => prev.map((e, i) => (i === index ? isUrl(value, 'Image URL') : e)))
+  }
+
+  const addImage = () => {
+    if (images.length >= MAX_IMAGES) return
+    setImages((prev) => [...prev, ''])
+    setImgErrors((prev) => [...prev, null])
+  }
+
+  const removeImage = (index) => {
+    setImages((prev) => prev.filter((_, i) => i !== index))
+    setImgErrors((prev) => prev.filter((_, i) => i !== index))
+  }
+
+  const validationRules = {
+    name: (v) => isRequired(v, 'Product name'),
+    slug: (v) => isRequired(v, 'Slug'),
+    category_id: (v) => isRequired(v, 'Category'),
+    price: (v) => isPositiveNumber(v, 'Price'),
+    compare_price: (v) => {
+      if (v === '' || v === null || v === undefined) return null
+      const err = isPositiveNumber(v, 'Compare price')
+      if (err) return err
+      if (Number(v) <= Number(values.price)) return 'Compare price must be greater than the price.'
+      return null
+    },
+    stock: (v) => {
+      const err = isNumber(v, 'Stock')
+      if (err) return err
+      if (Number(v) < 0) return 'Stock cannot be negative.'
+      if (!Number.isInteger(Number(v))) return 'Stock must be a whole number.'
+      return null
+    },
+    low_stock_threshold: (v) => {
+      if (v === '' || v === null || v === undefined) return null
+      const err = isNumber(v, 'Low stock threshold')
+      if (err) return err
+      if (Number(v) < 0) return 'Threshold cannot be negative.'
+      return null
+    },
+  }
+
+  const handleSubmit = async (e) => {
+    e.preventDefault()
+    const errs = validateForm(values, validationRules)
+    const imageErrs = images.map((url) => (url.trim() ? isUrl(url, 'Image URL') : null))
+    if (imageErrs.some(Boolean)) errs.images = 'Fix the highlighted image URLs below.'
+    setErrors(errs)
+    setImgErrors(imageErrs)
+    if (Object.keys(errs).length > 0) {
+      toast.error('Please fix the highlighted fields before saving.')
+      return
+    }
+
+    const payload = {
+      name: values.name.trim(),
+      slug: values.slug.trim(),
+      description: values.description.trim(),
+      category_id: values.category_id,
+      price: Number(values.price),
+      compare_price: values.compare_price === '' ? null : Number(values.compare_price),
+      sku: values.sku.trim(),
+      stock: Math.max(0, Math.floor(Number(values.stock) || 0)),
+      low_stock_threshold:
+        values.low_stock_threshold === '' ? LOW_STOCK_THRESHOLD : Math.max(0, Math.floor(Number(values.low_stock_threshold))),
+      status: values.status,
+      featured: values.featured,
+      images: images.map((u) => u.trim()).filter(Boolean),
+    }
+
+    setSaving(true)
+    const res = isEdit
+      ? await adminService.updateProduct(id, payload)
+      : await adminService.createProduct({ adminId, values: payload })
+    setSaving(false)
+
+    if (res.error) {
+      toast.error(res.error)
+      return
+    }
+    toast.success(isEdit ? 'Product updated successfully.' : 'Product created successfully.')
+    navigate('/admin/products')
+  }
+
+  const discount = discountPercent(values.price, values.compare_price)
+
+  // ── Permission guard (belt & braces — routes already protect this page)
+  if (!hasPermission(requiredPermission)) {
+    return (
+      <>
+        <PageHeader title={isEdit ? 'Edit product' : 'New product'} />
+        <Card>
+          <EmptyState
+            icon={Lock}
+            title="Permission required"
+            description={`Your role does not include "${requiredPermission}". Ask the Super Admin to grant access to manage products.`}
+          />
+        </Card>
+      </>
+    )
+  }
+
+  if (notFound) {
+    return (
+      <>
+        <PageHeader title="Product not found" />
+        <Card>
+          <EmptyState
+            icon={PackageSearch}
+            title="We could not find that product"
+            description="It may have been deleted or is outside your assigned catalog."
+            action={
+              <Button variant="outline" onClick={() => navigate('/admin/products')}>
+                Back to products
+              </Button>
+            }
+          />
+        </Card>
+      </>
+    )
+  }
+
+  return (
+    <>
+      <PageHeader
+        title={isEdit ? 'Edit product' : 'New product'}
+        description={isEdit ? 'Update catalog details, pricing and stock.' : 'Publish a new product to your catalog.'}
+        actions={
+          <Button variant="ghost" onClick={() => navigate(-1)}>
+            <X className="h-4 w-4" /> Cancel
+          </Button>
+        }
+      />
+
+      {loading ? (
+        <Card className="p-6">
+          <Skeleton className="h-6 w-48" />
+          <Skeleton className="mt-5 h-11 w-full" />
+          <Skeleton className="mt-4 h-11 w-full" />
+          <Skeleton className="mt-4 h-24 w-full" />
+          <Skeleton className="mt-6 h-6 w-40" />
+          <Skeleton className="mt-5 h-11 w-1/2" />
+        </Card>
+      ) : (
+        <form onSubmit={handleSubmit} className="space-y-5">
+          {/* Basic information */}
+          <Card>
+            <CardHeader title="Basic information" subtitle="How the product appears on the storefront" />
+            <div className="space-y-5 p-5">
+              <SectionTitle icon={Tag} title="Identity" subtitle="Name, slug, description and category" />
+              <div className="grid gap-5 sm:grid-cols-2">
+                <Field label="Product name" required error={errors.name}>
+                  <Input
+                    value={values.name}
+                    onChange={(e) => handleNameChange(e.target.value)}
+                    placeholder="e.g. Aurora Wireless Headphones"
+                    error={errors.name}
+                  />
+                </Field>
+                <Field label="Slug" required error={errors.slug} hint="Auto-filled from the name — used in the public URL (/product/…).">
+                  <Input
+                    value={values.slug}
+                    onChange={(e) => {
+                      setSlugTouched(true)
+                      set('slug', slugify(e.target.value))
+                    }}
+                    placeholder="aurora-wireless-headphones"
+                    error={errors.slug}
+                  />
+                </Field>
+              </div>
+              <Field label="Description" hint="Rich detail helps conversion — materials, dimensions, what's in the box.">
+                <Textarea
+                  value={values.description}
+                  onChange={(e) => set('description', e.target.value)}
+                  placeholder="Describe the product…"
+                  rows={5}
+                />
+              </Field>
+              <Field label="Category" required error={errors.category_id}>
+                <Select
+                  value={values.category_id}
+                  onChange={(e) => set('category_id', e.target.value)}
+                  options={categories.map((c) => ({ value: c.id, label: c.name }))}
+                  placeholder="Select a category"
+                  error={errors.category_id}
+                />
+              </Field>
+            </div>
+          </Card>
+
+          {/* Pricing */}
+          <Card>
+            <CardHeader title="Pricing" subtitle="Selling price, optional strike-through compare price and SKU" />
+            <div className="space-y-5 p-5">
+              <SectionTitle icon={DollarSign} title="Money & SKU" subtitle="Prices in USD" />
+              <div className="grid gap-5 sm:grid-cols-2">
+                <Field label="Price" required error={errors.price}>
+                  <Input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={values.price}
+                    onChange={(e) => set('price', e.target.value)}
+                    placeholder="0.00"
+                    error={errors.price}
+                  />
+                </Field>
+                <Field
+                  label="Compare price"
+                  error={errors.compare_price}
+                  hint={discount > 0 ? 'Shown struck-through next to the price.' : 'Optional — set above the price to show a discount.'}
+                >
+                  <div className="flex items-center gap-2">
+                    <Input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={values.compare_price}
+                      onChange={(e) => set('compare_price', e.target.value)}
+                      placeholder="0.00"
+                      error={errors.compare_price}
+                    />
+                    {discount > 0 && (
+                      <Badge color="red" className="shrink-0">
+                        <BadgePercent className="h-3 w-3" /> -{discount}%
+                      </Badge>
+                    )}
+                  </div>
+                </Field>
+              </div>
+              <Field label="SKU" hint="Stock keeping unit — visible on invoices and packing slips.">
+                <div className="flex gap-2">
+                  <Input
+                    value={values.sku}
+                    onChange={(e) => set('sku', e.target.value)}
+                    placeholder="e.g. AWH-8K2F1"
+                    className="flex-1"
+                  />
+                  <Button variant="outline" onClick={() => set('sku', generateSKU(values.name))}>
+                    <Wand2 className="h-4 w-4" /> Generate
+                  </Button>
+                </div>
+              </Field>
+            </div>
+          </Card>
+
+          {/* Inventory */}
+          <Card>
+            <CardHeader title="Inventory" subtitle="Stock levels, alerts and publication state" />
+            <div className="space-y-5 p-5">
+              <SectionTitle icon={Boxes} title="Stock & status" subtitle="You get a low-stock alert at the threshold" />
+              <div className="grid gap-5 sm:grid-cols-2">
+                <Field label="Stock" required error={errors.stock} hint="Units available to sell right now.">
+                  <Input
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={values.stock}
+                    onChange={(e) => set('stock', e.target.value)}
+                    error={errors.stock}
+                  />
+                </Field>
+                <Field label="Low stock threshold" error={errors.low_stock_threshold} hint="Alert fires when stock falls to or below this.">
+                  <Input
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={values.low_stock_threshold}
+                    onChange={(e) => set('low_stock_threshold', e.target.value)}
+                    error={errors.low_stock_threshold}
+                  />
+                </Field>
+                <Field label="Status" hint="Draft hides the product from the storefront.">
+                  <Select
+                    value={values.status}
+                    onChange={(e) => set('status', e.target.value)}
+                    options={PRODUCT_STATUSES}
+                  />
+                </Field>
+                <div className="flex items-end pb-1">
+                  <Toggle
+                    checked={values.featured}
+                    onChange={(v) => set('featured', v)}
+                    label="Featured product"
+                    description="Eligible for the homepage featured carousel."
+                  />
+                </div>
+              </div>
+            </div>
+          </Card>
+
+          {/* Images */}
+          <Card>
+            <CardHeader title="Images" subtitle={`Up to ${MAX_IMAGES} images — the first one is the cover`} />
+            <div className="space-y-4 p-5">
+              <SectionTitle icon={ImageIcon} title="Upload to Supabase Storage" subtitle="Files are stored in the product-images bucket and served from its public URL" />
+              <ImageUploader
+                bucket="product-images"
+                folder={values.slug?.trim() || 'new'}
+                value={images.filter((u) => u.trim())}
+                onChange={(urls) => setImages(urls.length ? urls : [''])}
+                max={MAX_IMAGES}
+                hint="JPG / PNG / WebP up to 5 MB each."
+              />
+
+              <SectionTitle icon={Link2} title="Or paste image URLs" subtitle="Use an external CDN link instead of uploading" />
+              {images.map((url, i) => (
+                <div key={i} className="flex items-start gap-2">
+                  <div className="flex-1">
+                    <Input
+                      value={url}
+                      onChange={(e) => updateImage(i, e.target.value)}
+                      placeholder="https://cdn.example.com/photo-1.jpg"
+                      leftIcon={Link2}
+                      error={imgErrors[i]}
+                    />
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="shrink-0 text-red-500 hover:bg-red-50 hover:text-red-600"
+                    onClick={() => removeImage(i)}
+                    disabled={images.length === 1}
+                    aria-label={`Remove image ${i + 1}`}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                </div>
+              ))}
+              {errors.images && <p className="text-xs font-medium text-red-600">{errors.images}</p>}
+              <Button variant="outline" size="sm" onClick={addImage} disabled={images.length >= MAX_IMAGES}>
+                <Plus className="h-4 w-4" /> Add image
+              </Button>
+              {images.some((u) => u.trim()) && (
+                <div className="flex flex-wrap gap-2 border-t border-ink-100 pt-4">
+                  {images
+                    .filter((u) => u.trim())
+                    .map((u, i) => (
+                      <img
+                        key={i}
+                        src={u}
+                        alt={`Preview ${i + 1}`}
+                        className="h-16 w-16 rounded-lg border border-ink-100 object-cover"
+                        onError={(e) => {
+                          e.currentTarget.style.opacity = '0.3'
+                        }}
+                      />
+                    ))}
+                </div>
+              )}
+            </div>
+          </Card>
+
+          {/* Actions */}
+          <div className="flex flex-col-reverse items-stretch gap-3 pb-2 sm:flex-row sm:justify-end">
+            <Button variant="outline" type="button" onClick={() => navigate(-1)}>
+              Cancel
+            </Button>
+            <Button type="submit" loading={saving}>
+              {!saving && <Save className="h-4 w-4" />}
+              {isEdit ? 'Save changes' : 'Create product'}
+            </Button>
+          </div>
+        </form>
+      )}
+    </>
+  )
+}

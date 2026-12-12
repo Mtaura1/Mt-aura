@@ -1,0 +1,537 @@
+import { supabase, getErrorMessage } from '../lib/supabase'
+
+/**
+ * Admin operations service — products (scoped to the assigned admin),
+ * inventory, orders, customers, returns, support and reports.
+ * Super admins reuse the same functions without the adminId scope
+ * (RLS grants them unrestricted access).
+ */
+
+const PRODUCT_SELECT = '*, category:categories(id, name, slug), owner:profiles!products_created_by_fkey(full_name)'
+
+export const adminService = {
+  // ── Dashboard stats ─────────────────────────────────────────────────────
+  async getAdminStats(adminId) {
+    try {
+      const stats = {
+        products: 0,
+        activeProducts: 0,
+        lowStock: 0,
+        orders: 0,
+        pendingOrders: 0,
+        revenue: 0,
+        customers: 0,
+        openReturns: 0,
+        openTickets: 0,
+        recentOrders: [],
+      }
+
+      let productQuery = supabase
+        .from('products')
+        .select('id, status, stock, price, sold_count', { count: 'exact' })
+      if (adminId) productQuery = productQuery.or(`created_by.eq.${adminId},assigned_admin.eq.${adminId}`)
+      const { data: products, count: productCount } = await productQuery
+      stats.products = productCount || 0
+      stats.activeProducts = (products || []).filter((p) => p.status === 'active').length
+      stats.lowStock = (products || []).filter((p) => p.stock <= 10).length
+
+      const { data: items } = await supabase
+        .from('order_items')
+        .select('unit_price, quantity, product_id, order:orders!inner(id, status, payment_status, created_at)')
+      const myItems = adminId
+        ? (items || []).filter((it) => (products || []).some((p) => p.id === it.product_id))
+        : items || []
+      const paidItems = myItems.filter((it) => it.order?.payment_status === 'paid' && it.order?.status !== 'cancelled')
+      stats.revenue = paidItems.reduce((sum, it) => sum + Number(it.unit_price) * it.quantity, 0)
+      const orderIds = new Set(myItems.map((it) => it.order?.id).filter(Boolean))
+      stats.orders = orderIds.size
+      stats.pendingOrders = new Set(
+        myItems.filter((it) => ['pending', 'confirmed', 'processing'].includes(it.order?.status)).map((it) => it.order?.id)
+      ).size
+
+      const { count: customers } = await supabase
+        .from('profiles')
+        .select('id', { count: 'exact', head: true })
+        .eq('role', 'customer')
+      stats.customers = customers || 0
+
+      const { count: openReturns } = await supabase
+        .from('return_requests')
+        .select('id', { count: 'exact', head: true })
+        .eq('status', 'pending')
+      stats.openReturns = openReturns || 0
+
+      const { count: openTickets } = await supabase
+        .from('support_tickets')
+        .select('id', { count: 'exact', head: true })
+        .in('status', ['open', 'in_progress'])
+      stats.openTickets = openTickets || 0
+
+      const { data: recentOrders } = await supabase
+        .from('orders')
+        .select('id, order_number, total, status, payment_status, created_at, customer:profiles(full_name)')
+        .order('created_at', { ascending: false })
+        .limit(6)
+      stats.recentOrders = recentOrders || []
+
+      return { data: stats }
+    } catch (error) {
+      return { error: getErrorMessage(error) }
+    }
+  },
+
+  // ── Products ────────────────────────────────────────────────────────────
+  async listProducts({ adminId, page = 1, perPage = 10, search = '', status = '', categorySlug = '' } = {}) {
+    try {
+      let query = supabase.from('products').select(PRODUCT_SELECT, { count: 'exact' })
+      if (adminId) query = query.or(`created_by.eq.${adminId},assigned_admin.eq.${adminId}`)
+      if (search) query = query.ilike('name', `%${search}%`)
+      if (status) query = query.eq('status', status)
+      if (categorySlug) query = query.eq('categories.slug', categorySlug)
+      query = query.order('created_at', { ascending: false })
+      const { data, count, error } = await query.range((page - 1) * perPage, page * perPage - 1)
+      if (error) throw error
+      return {
+        items: data || [],
+        total: count || 0,
+        pages: Math.max(1, Math.ceil((count || 0) / perPage)),
+      }
+    } catch (error) {
+      return { items: [], total: 0, pages: 1, error: getErrorMessage(error) }
+    }
+  },
+
+  async getProduct(id) {
+    try {
+      const { data, error } = await supabase.from('products').select(PRODUCT_SELECT).eq('id', id).single()
+      if (error) throw error
+      return { data }
+    } catch (error) {
+      return { error: getErrorMessage(error) }
+    }
+  },
+
+  async createProduct({ adminId, values }) {
+    try {
+      const { data, error } = await supabase
+        .from('products')
+        .insert({
+          ...values,
+          created_by: adminId,
+          assigned_admin: values.assigned_admin || adminId,
+        })
+        .select()
+        .single()
+      if (error) throw error
+      return { data }
+    } catch (error) {
+      return { error: getErrorMessage(error) }
+    }
+  },
+
+  async updateProduct(id, values) {
+    try {
+      const { data, error } = await supabase.from('products').update(values).eq('id', id).select().single()
+      if (error) throw error
+      return { data }
+    } catch (error) {
+      return { error: getErrorMessage(error) }
+    }
+  },
+
+  async deleteProduct(id) {
+    const { error } = await supabase.from('products').delete().eq('id', id)
+    return error ? { error: getErrorMessage(error) } : {}
+  },
+
+  async setProductStatus(id, status) {
+    const { error } = await supabase.from('products').update({ status }).eq('id', id)
+    return error ? { error: getErrorMessage(error) } : {}
+  },
+
+  async toggleFeatured(id, featured) {
+    const { error } = await supabase.from('products').update({ featured }).eq('id', id)
+    return error ? { error: getErrorMessage(error) } : {}
+  },
+
+  // ── Inventory ───────────────────────────────────────────────────────────
+  async listInventory({ adminId, page = 1, perPage = 12, search = '', lowOnly = false } = {}) {
+    try {
+      let query = supabase
+        .from('products')
+        .select('id, name, sku, stock, low_stock_threshold, status, images, updated_at, category:categories(name)', { count: 'exact' })
+      if (adminId) query = query.or(`created_by.eq.${adminId},assigned_admin.eq.${adminId}`)
+      if (search) query = query.or(`name.ilike.%${search}%,sku.ilike.%${search}%`)
+      if (lowOnly) query = query.lte('stock', 10)
+      query = query.order('stock', { ascending: true })
+      const { data, count, error } = await query.range((page - 1) * perPage, page * perPage - 1)
+      if (error) throw error
+      return {
+        items: data || [],
+        total: count || 0,
+        pages: Math.max(1, Math.ceil((count || 0) / perPage)),
+      }
+    } catch (error) {
+      return { items: [], total: 0, pages: 1, error: getErrorMessage(error) }
+    }
+  },
+
+  async updateStock(id, { stock, lowStockThreshold }) {
+    try {
+      const patch = {}
+      if (stock !== undefined) patch.stock = Number(stock)
+      if (lowStockThreshold !== undefined) patch.low_stock_threshold = Number(lowStockThreshold)
+      const { error } = await supabase.from('products').update(patch).eq('id', id)
+      if (error) throw error
+      return {}
+    } catch (error) {
+      return { error: getErrorMessage(error) }
+    }
+  },
+
+  async bulkRestock(ids, addQuantity) {
+    try {
+      for (const id of ids) {
+        const { data } = await supabase.from('products').select('stock').eq('id', id).single()
+        await supabase
+          .from('products')
+          .update({ stock: (data?.stock || 0) + Number(addQuantity) })
+          .eq('id', id)
+      }
+      return {}
+    } catch (error) {
+      return { error: getErrorMessage(error) }
+    }
+  },
+
+  // ── Orders ──────────────────────────────────────────────────────────────
+  async listOrders({ page = 1, perPage = 10, status = '', paymentStatus = '', search = '' } = {}) {
+    try {
+      let query = supabase
+        .from('orders')
+        .select('*, customer:profiles(full_name, email)', { count: 'exact' })
+      if (status) query = query.eq('status', status)
+      if (paymentStatus) query = query.eq('payment_status', paymentStatus)
+      if (search) {
+        query = query.or(`order_number.ilike.%${search}%,customer.full_name.ilike.%${search}%`)
+      }
+      query = query.order('created_at', { ascending: false })
+      const { data, count, error } = await query.range((page - 1) * perPage, page * perPage - 1)
+      if (error) throw error
+      return {
+        items: data || [],
+        total: count || 0,
+        pages: Math.max(1, Math.ceil((count || 0) / perPage)),
+      }
+    } catch (error) {
+      return { items: [], total: 0, pages: 1, error: getErrorMessage(error) }
+    }
+  },
+
+  async getOrderDetail(id) {
+    try {
+      const { data, error } = await supabase
+        .from('orders')
+        .select(
+          '*, customer:profiles!orders_customer_id_fkey(id, full_name, email, phone, avatar_url), items:order_items(*, product:products(id, slug, images)), payment:payments(*)'
+        )
+        .eq('id', id)
+        .single()
+      if (error) throw error
+      return { data }
+    } catch (error) {
+      return { error: getErrorMessage(error) }
+    }
+  },
+
+  async updateOrderStatus(id, status, staffId) {
+    try {
+      const { data, error } = await supabase
+        .from('orders')
+        .update({ status })
+        .eq('id', id)
+        .select()
+        .single()
+      if (error) throw error
+      await supabase.from('notifications').insert({
+        user_id: data.customer_id,
+        title: 'Order update',
+        message: `Your order ${data.order_number} is now ${status.replace('_', ' ')}.`,
+        type: 'order',
+        link: '/account/orders',
+      })
+      return { data }
+    } catch (error) {
+      return { error: getErrorMessage(error) }
+    }
+  },
+
+  async updatePaymentStatus(orderId, paymentStatus) {
+    try {
+      const { data, error } = await supabase
+        .from('orders')
+        .update({ payment_status: paymentStatus })
+        .eq('id', orderId)
+        .select()
+        .single()
+      if (error) throw error
+      await supabase.from('payments').update({ status: paymentStatus }).eq('order_id', orderId)
+      return { data }
+    } catch (error) {
+      return { error: getErrorMessage(error) }
+    }
+  },
+
+  /** Save the carrier + tracking number on an order (shown on the tracking timeline). */
+  async updateOrderTracking(orderId, { trackingNumber, carrier }) {
+    try {
+      const { data, error } = await supabase
+        .from('orders')
+        .update({
+          tracking_number: trackingNumber?.trim() || null,
+          carrier: carrier?.trim() || null,
+        })
+        .eq('id', orderId)
+        .select()
+        .single()
+      if (error) throw error
+      if (data?.customer_id && trackingNumber?.trim()) {
+        await supabase.from('notifications').insert({
+          user_id: data.customer_id,
+          title: 'Tracking number available',
+          message: `Track ${data.order_number} with ${carrier?.trim() || 'the carrier'} — tracking number ${trackingNumber.trim()}.`,
+          type: 'order',
+          link: '/account/orders',
+        })
+      }
+      return { data }
+    } catch (error) {
+      return { error: getErrorMessage(error) }
+    }
+  },
+
+  // ── Customers ───────────────────────────────────────────────────────────
+  async listCustomers({ page = 1, perPage = 12, search = '' } = {}) {
+    try {
+      let query = supabase
+        .from('profiles')
+        .select('*', { count: 'exact' })
+        .eq('role', 'customer')
+      if (search) query = query.or(`full_name.ilike.%${search}%,email.ilike.%${search}%`)
+      query = query.order('created_at', { ascending: false })
+      const { data, count, error } = await query.range((page - 1) * perPage, page * perPage - 1)
+      if (error) throw error
+
+      // Order spend per customer (single aggregate query)
+      const { data: orders } = await supabase
+        .from('orders')
+        .select('customer_id, total, payment_status, status')
+      const summary = {}
+      ;(orders || []).forEach((o) => {
+        if (o.status === 'cancelled') return
+        const paid = o.payment_status === 'paid'
+        summary[o.customer_id] = summary[o.customer_id] || { orderCount: 0, totalSpent: 0 }
+        summary[o.customer_id].orderCount += 1
+        if (paid) summary[o.customer_id].totalSpent += Number(o.total)
+      })
+      const items = (data || []).map((profile) => ({
+        ...profile,
+        order_count: summary[profile.id]?.orderCount || 0,
+        total_spent: summary[profile.id]?.totalSpent || 0,
+      }))
+      return {
+        items,
+        total: count || 0,
+        pages: Math.max(1, Math.ceil((count || 0) / perPage)),
+      }
+    } catch (error) {
+      return { items: [], total: 0, pages: 1, error: getErrorMessage(error) }
+    }
+  },
+
+  async getCustomerOrders(customerId, limit = 5) {
+    try {
+      const { data, error } = await supabase
+        .from('orders')
+        .select('id, order_number, total, status, payment_status, created_at')
+        .eq('customer_id', customerId)
+        .order('created_at', { ascending: false })
+        .limit(limit)
+      if (error) throw error
+      return { data: data || [] }
+    } catch (error) {
+      return { data: [] }
+    }
+  },
+
+  // ── Returns ─────────────────────────────────────────────────────────────
+  async listReturns({ page = 1, perPage = 10, status = '' } = {}) {
+    try {
+      let query = supabase
+        .from('return_requests')
+        .select(
+          '*, order:orders(order_number, total, id), item:order_items(product_name, quantity, unit_price), requester:profiles!return_requests_user_id_fkey(full_name, email)',
+          { count: 'exact' }
+        )
+      if (status) query = query.eq('status', status)
+      query = query.order('created_at', { ascending: false })
+      const { data, count, error } = await query.range((page - 1) * perPage, page * perPage - 1)
+      if (error) throw error
+      return {
+        items: data || [],
+        total: count || 0,
+        pages: Math.max(1, Math.ceil((count || 0) / perPage)),
+      }
+    } catch (error) {
+      return { items: [], total: 0, pages: 1, error: getErrorMessage(error) }
+    }
+  },
+
+  async updateReturnStatus(id, { status, handledBy, adminNote, refundAmount }) {
+    try {
+      const { data, error } = await supabase
+        .from('return_requests')
+        .update({
+          status,
+          handled_by: handledBy || null,
+          admin_note: adminNote || null,
+          refund_amount: refundAmount !== undefined ? refundAmount : null,
+        })
+        .eq('id', id)
+        .select()
+        .single()
+      if (error) throw error
+
+      if (status === 'approved') {
+        await supabase.from('refunds').insert({
+          return_request_id: id,
+          order_id: data.order_id,
+          amount: refundAmount || 0,
+          status: 'pending',
+        })
+      }
+
+      await supabase.from('notifications').insert({
+        user_id: data.user_id,
+        title: `Return request ${status}`,
+        message:
+          status === 'approved'
+            ? 'Good news! Your return request was approved and a refund is being processed.'
+            : status === 'rejected'
+            ? 'Your return request was reviewed and declined. See the note for details.'
+            : status === 'completed'
+            ? 'Your refund has been completed.'
+            : 'Your return request is being reviewed.',
+        type: 'return',
+        link: '/account/returns',
+      })
+      return { data }
+    } catch (error) {
+      return { error: getErrorMessage(error) }
+    }
+  },
+
+  // ── Support ─────────────────────────────────────────────────────────────
+  async listTickets({ page = 1, perPage = 10, status = '', search = '' } = {}) {
+    try {
+      let query = supabase
+        .from('support_tickets')
+        .select('*, user:profiles!support_tickets_user_id_fkey(full_name, email, role)', { count: 'exact' })
+      if (status) query = query.eq('status', status)
+      if (search) query = query.or(`subject.ilike.%${search}%,message.ilike.%${search}%`)
+      query = query.order('created_at', { ascending: false })
+      const { data, count, error } = await query.range((page - 1) * perPage, page * perPage - 1)
+      if (error) throw error
+      return {
+        items: data || [],
+        total: count || 0,
+        pages: Math.max(1, Math.ceil((count || 0) / perPage)),
+      }
+    } catch (error) {
+      return { items: [], total: 0, pages: 1, error: getErrorMessage(error) }
+    }
+  },
+
+  async updateTicketStatus(id, status, assignedTo) {
+    try {
+      const patch = { status }
+      if (assignedTo) patch.assigned_to = assignedTo
+      const { data, error } = await supabase.from('support_tickets').update(patch).eq('id', id).select().single()
+      if (error) throw error
+      return { data }
+    } catch (error) {
+      return { error: getErrorMessage(error) }
+    }
+  },
+
+  // ── Reports ─────────────────────────────────────────────────────────────
+  /**
+   * Sales report between two ISO dates.
+   * Returns { summary, daily, topProducts, statusBreakdown }
+   */
+  async getSalesReport({ from, to, adminId } = {}) {
+    try {
+      let itemsQuery = supabase
+        .from('order_items')
+        .select('product_id, product_name, unit_price, quantity, subtotal, order:orders!inner(id, status, payment_status, created_at, customer_id)')
+        .gte('order.created_at', from)
+        .lte('order.created_at', to)
+      const { data: items, error } = await itemsQuery
+      if (error) throw error
+
+      let myItems = items || []
+      if (adminId) {
+        const { data: myProducts } = await supabase
+          .from('products')
+          .select('id')
+          .or(`created_by.eq.${adminId},assigned_admin.eq.${adminId}`)
+        const idSet = new Set((myProducts || []).map((p) => p.id))
+        myItems = myItems.filter((it) => idSet.has(it.product_id))
+      }
+
+      const valid = myItems.filter((it) => it.order?.status !== 'cancelled')
+      const paid = valid.filter((it) => it.order?.payment_status === 'paid')
+
+      const summary = {
+        orders: new Set(valid.map((it) => it.order?.id)).size,
+        unitsSold: valid.reduce((s, it) => s + it.quantity, 0),
+        revenue: paid.reduce((s, it) => s + Number(it.subtotal), 0),
+        avgOrderValue: 0,
+      }
+      summary.avgOrderValue = summary.orders ? summary.revenue / summary.orders : 0
+
+      // Daily revenue
+      const dailyMap = {}
+      paid.forEach((it) => {
+        const day = (it.order?.created_at || '').slice(0, 10)
+        dailyMap[day] = (dailyMap[day] || 0) + Number(it.subtotal)
+      })
+      const daily = Object.entries(dailyMap)
+        .map(([date, revenue]) => ({ date, revenue: Number(revenue.toFixed(2)) }))
+        .sort((a, b) => a.date.localeCompare(b.date))
+
+      // Top products
+      const productMap = {}
+      valid.forEach((it) => {
+        const key = it.product_id
+        productMap[key] = productMap[key] || { product_id: key, name: it.product_name, units: 0, revenue: 0 }
+        productMap[key].units += it.quantity
+        productMap[key].revenue += Number(it.subtotal)
+      })
+      const topProducts = Object.values(productMap)
+        .sort((a, b) => b.revenue - a.revenue)
+        .slice(0, 10)
+
+      // Order status breakdown
+      const statusCount = {}
+      myItems.forEach((it) => {
+        const s = it.order?.status
+        if (s) statusCount[s] = (statusCount[s] || 0) + 1
+      })
+
+      return { data: { summary, daily, topProducts, statusBreakdown: statusCount } }
+    } catch (error) {
+      return { error: getErrorMessage(error) }
+    }
+  },
+}

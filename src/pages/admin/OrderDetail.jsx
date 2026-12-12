@@ -1,0 +1,482 @@
+import { useCallback, useEffect, useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
+import {
+  ChevronLeft,
+  Package,
+  MapPin,
+  CreditCard,
+  BellRing,
+  PackageX,
+  XCircle,
+  Phone,
+  Mail,
+  Info,
+  Truck,
+} from 'lucide-react'
+import {
+  Card,
+  CardHeader,
+  PageHeader,
+  StatusBadge,
+  Select,
+  Skeleton,
+  EmptyState,
+  ConfirmDialog,
+  Badge,
+  LinkButton,
+  Input,
+  Button,
+} from '../../components/ui'
+import { adminService } from '../../services/adminService'
+import { shopService } from '../../services/shopService'
+import { useToast } from '../../context/ToastContext'
+import { formatPrice, formatDateTime, initials, cn } from '../../utils/format'
+import {
+  ORDER_STATUSES,
+  ORDER_STATUS_MAP,
+  ORDER_FLOW,
+  PAYMENT_STATUSES,
+  PAYMENT_STATUS_MAP,
+  PAYMENT_METHOD_MAP,
+} from '../../constants'
+
+/** Full order detail — items, customer, shipping, status timeline and payment. */
+export default function OrderDetail() {
+  const { id } = useParams()
+  const toast = useToast()
+
+  const [order, setOrder] = useState(null)
+  const [history, setHistory] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [notFound, setNotFound] = useState(false)
+  const [pendingStatus, setPendingStatus] = useState(null)
+  const [pendingPaymentStatus, setPendingPaymentStatus] = useState(null)
+  const [saving, setSaving] = useState(false)
+  const [tracking, setTracking] = useState({ number: '', carrier: '' })
+  const [savingTracking, setSavingTracking] = useState(false)
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    const res = await adminService.getOrderDetail(id)
+    if (res.error || !res.data) {
+      setNotFound(true)
+      setOrder(null)
+    } else {
+      setOrder(res.data)
+      setNotFound(false)
+      setTracking({ number: res.data.tracking_number || '', carrier: res.data.carrier || '' })
+      const h = await shopService.getOrderHistory(res.data.id)
+      setHistory(h.data || [])
+    }
+    setLoading(false)
+  }, [id])
+
+  useEffect(() => {
+    load()
+  }, [load])
+
+  const payment = Array.isArray(order?.payment) ? order.payment[0] : order?.payment
+
+  const confirmStatusChange = async () => {
+    setSaving(true)
+    const res = await adminService.updateOrderStatus(order.id, pendingStatus)
+    setSaving(false)
+    if (res.error) {
+      toast.error(res.error)
+      return
+    }
+    toast.success(`Order status updated to "${ORDER_STATUS_MAP[pendingStatus]?.label}".`)
+    setPendingStatus(null)
+    load()
+  }
+
+  const confirmPaymentChange = async () => {
+    setSaving(true)
+    const res = await adminService.updatePaymentStatus(order.id, pendingPaymentStatus)
+    setSaving(false)
+    if (res.error) {
+      toast.error(res.error)
+      return
+    }
+    toast.success(`Payment marked as "${PAYMENT_STATUS_MAP[pendingPaymentStatus]?.label}".`)
+    setPendingPaymentStatus(null)
+    load()
+  }
+
+  const saveTracking = async () => {
+    setSavingTracking(true)
+    const res = await adminService.updateOrderTracking(order.id, {
+      trackingNumber: tracking.number,
+      carrier: tracking.carrier,
+    })
+    setSavingTracking(false)
+    if (res.error) {
+      toast.error(res.error)
+      return
+    }
+    toast.success('Tracking details saved — the customer was notified.')
+    load()
+  }
+
+  if (loading) {
+    return (
+      <>
+        <Skeleton className="h-8 w-56" />
+        <div className="mt-6 grid gap-5 lg:grid-cols-3">
+          <div className="space-y-5 lg:col-span-2">
+            <Skeleton className="h-72 w-full rounded-2xl" />
+            <Skeleton className="h-52 w-full rounded-2xl" />
+          </div>
+          <div className="space-y-5">
+            <Skeleton className="h-64 w-full rounded-2xl" />
+            <Skeleton className="h-48 w-full rounded-2xl" />
+            <Skeleton className="h-28 w-full rounded-2xl" />
+          </div>
+        </div>
+      </>
+    )
+  }
+
+  if (notFound || !order) {
+    return (
+      <>
+        <PageHeader title="Order not found" />
+        <Card>
+          <EmptyState
+            icon={PackageX}
+            title="We could not find that order"
+            description="The order may have been removed or the link is incorrect."
+            action={
+              <LinkButton to="/admin/orders" size="sm">
+                <ChevronLeft className="h-4 w-4" /> Back to orders
+              </LinkButton>
+            }
+          />
+        </Card>
+      </>
+    )
+  }
+
+  const addr = order.shipping_address || {}
+  const addressLines = [
+    addr.line1,
+    addr.line2,
+    [addr.city, addr.state, addr.postal_code].filter(Boolean).join(', '),
+    addr.country,
+  ].filter(Boolean)
+  const flowIdx = ORDER_FLOW.indexOf(order.status)
+  const cancelled = order.status === 'cancelled'
+  const customer = order.customer || {}
+
+  return (
+    <>
+      <PageHeader
+        title={order.order_number}
+        description={`Placed ${formatDateTime(order.created_at)}`}
+        breadcrumb={
+          <Link
+            to="/admin/orders"
+            className="mb-2 inline-flex items-center gap-1 text-sm font-semibold text-admin hover:underline"
+          >
+            <ChevronLeft className="h-4 w-4" /> Back to orders
+          </Link>
+        }
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusBadge value={order.status} map={ORDER_STATUS_MAP} />
+            <StatusBadge value={order.payment_status} map={PAYMENT_STATUS_MAP} />
+          </div>
+        }
+      />
+
+      <div className="grid gap-5 lg:grid-cols-3">
+        {/* ── LEFT column ─────────────────────────────────────────── */}
+        <div className="space-y-5 lg:col-span-2">
+          {/* Items */}
+          <Card>
+            <CardHeader title="Items" subtitle={`${order.items?.length || 0} line item(s)`} />
+            <ul className="divide-y divide-ink-50">
+              {(order.items || []).map((item) => {
+                const img = item.product?.images?.[0]
+                const nameEl = item.product?.slug ? (
+                  <Link to={`/product/${item.product.slug}`} className="font-semibold text-ink-800 hover:text-admin hover:underline">
+                    {item.product_name}
+                  </Link>
+                ) : (
+                  <span className="font-semibold text-ink-800">{item.product_name}</span>
+                )
+                return (
+                  <li key={item.id} className="flex items-center gap-4 px-5 py-4">
+                    {img ? (
+                      <img src={img} alt="" className="h-12 w-12 shrink-0 rounded-lg border border-ink-100 object-cover" />
+                    ) : (
+                      <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-ink-100 text-ink-400">
+                        <Package className="h-5 w-5" />
+                      </span>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      {nameEl}
+                      <p className="mt-0.5 text-xs text-ink-400">SKU {item.product_sku || '—'}</p>
+                      <p className="mt-0.5 text-xs text-ink-500">
+                        {item.quantity} × {formatPrice(item.unit_price)}
+                      </p>
+                    </div>
+                    <span className="text-sm font-bold text-ink-900">{formatPrice(item.subtotal)}</span>
+                  </li>
+                )
+              })}
+            </ul>
+            <dl className="space-y-2 border-t border-ink-100 px-5 py-4 text-sm">
+              <div className="flex justify-between">
+                <dt className="text-ink-500">Subtotal</dt>
+                <dd className="font-semibold text-ink-800">{formatPrice(order.subtotal)}</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-ink-500">Shipping fee</dt>
+                <dd className="font-semibold text-ink-800">{formatPrice(order.shipping_fee)}</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-ink-500">Tax</dt>
+                <dd className="font-semibold text-ink-800">{formatPrice(order.tax)}</dd>
+              </div>
+              {Number(order.discount) > 0 && (
+                <div className="flex justify-between">
+                  <dt className="flex items-center gap-2 text-ink-500">
+                    Discount
+                    {order.promo_code && (
+                      <Badge color="indigo" className="font-mono text-[10px]">
+                        {order.promo_code}
+                      </Badge>
+                    )}
+                  </dt>
+                  <dd className="font-semibold text-emerald-600">-{formatPrice(order.discount)}</dd>
+                </div>
+              )}
+              <div className="flex justify-between border-t border-ink-100 pt-3">
+                <dt className="text-base font-bold text-ink-900">Total</dt>
+                <dd className="text-base font-extrabold text-admin">{formatPrice(order.total)}</dd>
+              </div>
+            </dl>
+          </Card>
+
+          {/* Customer */}
+          <Card>
+            <CardHeader title="Customer" />
+            <div className="space-y-4 p-5">
+              <div className="flex items-center gap-3">
+                {customer.avatar_url ? (
+                  <img src={customer.avatar_url} alt="" className="h-11 w-11 rounded-full object-cover" />
+                ) : (
+                  <span className="flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-br from-admin to-admin-dark text-sm font-bold text-white">
+                    {initials(customer.full_name)}
+                  </span>
+                )}
+                <div className="min-w-0">
+                  <p className="truncate font-bold text-ink-900">{customer.full_name || 'Guest'}</p>
+                  <p className="flex items-center gap-1.5 truncate text-sm text-ink-500">
+                    <Mail className="h-3.5 w-3.5 shrink-0" /> {customer.email || '—'}
+                  </p>
+                  {customer.phone && (
+                    <p className="flex items-center gap-1.5 text-sm text-ink-500">
+                      <Phone className="h-3.5 w-3.5 shrink-0" /> {customer.phone}
+                    </p>
+                  )}
+                </div>
+              </div>
+              <div className="rounded-xl bg-ink-50 p-4">
+                <p className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-ink-500">
+                  <MapPin className="h-3.5 w-3.5" /> Shipping address
+                </p>
+                <div className="space-y-0.5 text-sm text-ink-700">
+                  <p className="font-semibold">{addr.full_name || customer.full_name}</p>
+                  {addressLines.length > 0 ? (
+                    addressLines.map((line, i) => <p key={i}>{line}</p>)
+                  ) : (
+                    <p className="text-ink-400">No address recorded.</p>
+                  )}
+                  {addr.phone && <p className="text-ink-500">{addr.phone}</p>}
+                </div>
+              </div>
+            </div>
+          </Card>
+        </div>
+
+        {/* ── RIGHT column ────────────────────────────────────────── */}
+        <div className="space-y-5">
+          {/* Update status */}
+          <Card>
+            <CardHeader title="Update status" subtitle="Changing status notifies the customer" />
+            <div className="space-y-5 p-5">
+              <Select
+                value={order.status}
+                onChange={(e) => setPendingStatus(e.target.value)}
+                options={ORDER_STATUSES}
+                aria-label="Order status"
+              />
+
+              {/* Timeline */}
+              {cancelled ? (
+                <div className="flex items-center gap-2 rounded-xl bg-red-50 p-3 text-sm font-semibold text-red-700">
+                  <XCircle className="h-4 w-4 shrink-0" /> This order was cancelled — the lifecycle stopped.
+                </div>
+              ) : (
+                <ol className="ml-1.5 space-y-4 border-l-2 border-ink-100">
+                  {ORDER_FLOW.map((s, i) => {
+                    const reached = flowIdx >= i
+                    const isCurrent = flowIdx === i
+                    return (
+                      <li key={s} className="relative flex items-center gap-3 pl-5">
+                        <span
+                          className={cn(
+                            'absolute -left-[8px] h-3.5 w-3.5 rounded-full ring-4 ring-white transition-colors',
+                            reached ? 'bg-admin' : 'bg-ink-300'
+                          )}
+                        />
+                        <div>
+                          <p className={cn('text-sm font-semibold', reached ? 'text-ink-800' : 'text-ink-400')}>
+                            {ORDER_STATUS_MAP[s]?.label}
+                          </p>
+                          {isCurrent && <p className="text-[11px] font-bold uppercase tracking-wide text-admin">Current stage</p>}
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ol>
+              )}
+            </div>
+          </Card>
+
+          {/* Shipping & tracking */}
+          <Card>
+            <CardHeader title="Shipping & tracking" subtitle="The customer sees the tracking number on their order page" />
+            <div className="space-y-4 p-5">
+              <div>
+                <p className="mb-1.5 text-sm font-medium text-ink-700">Carrier</p>
+                <Input
+                  value={tracking.carrier}
+                  onChange={(e) => setTracking((t) => ({ ...t, carrier: e.target.value }))}
+                  placeholder="AuraExpress, DHL, FedEx…"
+                />
+              </div>
+              <div>
+                <p className="mb-1.5 text-sm font-medium text-ink-700">Tracking number</p>
+                <Input
+                  value={tracking.number}
+                  onChange={(e) => setTracking((t) => ({ ...t, number: e.target.value }))}
+                  placeholder="e.g. MTA9274011535"
+                />
+              </div>
+              <Button size="sm" fullWidth loading={savingTracking} onClick={saveTracking} disabled={
+                tracking.carrier === (order.carrier || '') && tracking.number === (order.tracking_number || '')
+              }>
+                <Truck className="h-4 w-4" /> Save tracking details
+              </Button>
+
+              {/* Live tracking activity (order_status_history) */}
+              {history.length > 0 && (
+                <div className="border-t border-ink-100 pt-4">
+                  <p className="mb-3 text-xs font-bold uppercase tracking-wide text-ink-500">Tracking activity</p>
+                  <ol className="ml-1.5 space-y-4 border-l-2 border-ink-100">
+                    {history.map((h, i) => (
+                      <li key={h.id} className="relative flex items-start gap-3 pl-5">
+                        <span
+                          className={cn(
+                            'absolute -left-[8px] mt-1 h-3.5 w-3.5 rounded-full ring-4 ring-white',
+                            i === history.length - 1 ? 'bg-admin' : 'bg-admin/40'
+                          )}
+                        />
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-ink-800">
+                            {ORDER_STATUS_MAP[h.status]?.label || h.status}
+                          </p>
+                          <p className="text-[11px] text-ink-400">{formatDateTime(h.created_at)}</p>
+                          {h.note && <p className="mt-0.5 text-xs text-ink-500">{h.note}</p>}
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              )}
+            </div>
+          </Card>
+
+          {/* Payment */}
+          <Card>
+            <CardHeader
+              title="Payment"
+              action={<CreditCard className="h-5 w-5 text-ink-300" />}
+            />
+            <div className="space-y-4 p-5">
+              <div className="flex items-center justify-between">
+                <span className="text-sm text-ink-500">Amount</span>
+                <span className="text-lg font-extrabold text-ink-900">{formatPrice(payment?.amount ?? order.total)}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-sm text-ink-500">Method</span>
+                <span className="text-sm font-semibold text-ink-800">
+                  {PAYMENT_METHOD_MAP[payment?.method || order.payment_method] || payment?.method || '—'}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-sm text-ink-500">Transaction ref</span>
+                <span className="truncate font-mono text-xs text-ink-600">{payment?.transaction_ref || '—'}</span>
+              </div>
+              <div>
+                <p className="mb-1.5 text-sm font-medium text-ink-700">Payment status</p>
+                <Select
+                  value={order.payment_status}
+                  onChange={(e) => setPendingPaymentStatus(e.target.value)}
+                  options={PAYMENT_STATUSES}
+                  aria-label="Payment status"
+                />
+              </div>
+            </div>
+          </Card>
+
+          {/* Notes */}
+          <Card className="border-admin/20 bg-admin-softer/60">
+            <div className="flex items-start gap-3 p-5">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-admin/10 text-admin">
+                <BellRing className="h-[18px] w-[18px]" />
+              </span>
+              <div>
+                <p className="text-sm font-bold text-ink-800">Automatic customer notifications</p>
+                <p className="mt-1 text-xs leading-relaxed text-ink-500">
+                  Every status or payment change sends an in-app notification to the customer instantly — no manual
+                  emails needed. Use the message field in a refund or support ticket if you need to say more.
+                </p>
+                <p className="mt-2 flex items-center gap-1 text-[11px] font-semibold text-admin">
+                  <Info className="h-3 w-3" /> Notifications are handled by MT Aura automatically.
+                </p>
+              </div>
+            </div>
+          </Card>
+        </div>
+      </div>
+
+      {/* Status change confirmation */}
+      <ConfirmDialog
+        open={!!pendingStatus}
+        onClose={() => setPendingStatus(null)}
+        onConfirm={confirmStatusChange}
+        loading={saving}
+        variant="primary"
+        title="Update order status"
+        confirmText="Update status"
+        message={`Change status of ${order.order_number} to "${ORDER_STATUS_MAP[pendingStatus]?.label}"? The customer will be notified automatically.`}
+      />
+
+      {/* Payment change confirmation */}
+      <ConfirmDialog
+        open={!!pendingPaymentStatus}
+        onClose={() => setPendingPaymentStatus(null)}
+        onConfirm={confirmPaymentChange}
+        loading={saving}
+        variant="primary"
+        title="Update payment status"
+        confirmText="Update payment"
+        message={`Mark the payment for ${order.order_number} as "${PAYMENT_STATUS_MAP[pendingPaymentStatus]?.label}"? The customer will be notified automatically.`}
+      />
+    </>
+  )
+}

@@ -1,0 +1,7 @@
+node_modules
+dist
+.zcode-site
+.zcode-site.json
+.env
+*.log
+.DS_Store

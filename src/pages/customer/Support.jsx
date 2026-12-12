@@ -1,0 +1,466 @@
+import { useEffect, useRef, useState } from 'react'
+import { ArrowLeft, Image as ImageIcon, MessageSquare, Paperclip, Plus, Send, Ticket, X, XCircle } from 'lucide-react'
+import {
+  Badge, Button, Card, ConfirmDialog, EmptyState, Field, Input, Modal, PageHeader,
+  Select, Skeleton, StatusBadge, Textarea,
+} from '../../components/ui'
+import { useAuth } from '../../context/AuthContext'
+import { useToast } from '../../context/ToastContext'
+import { shopService } from '../../services/shopService'
+import { cn, initials, timeAgo } from '../../utils/format'
+import { TICKET_CATEGORIES, TICKET_STATUS_MAP } from '../../constants'
+
+const DOT_COLORS = {
+  blue: 'bg-sky-500',
+  yellow: 'bg-amber-500',
+  green: 'bg-emerald-500',
+  gray: 'bg-ink-300',
+}
+
+const EMPTY_TICKET = { subject: '', category: '', message: '' }
+
+export default function Support() {
+  const { user } = useAuth()
+  const toast = useToast()
+
+  const [tickets, setTickets] = useState([])
+  const [listLoading, setListLoading] = useState(true)
+  const [selectedId, setSelectedId] = useState(null)
+
+  const [thread, setThread] = useState(null)
+  const [threadLoading, setThreadLoading] = useState(false)
+
+  const [showNewModal, setShowNewModal] = useState(false)
+  const [ticketForm, setTicketForm] = useState(EMPTY_TICKET)
+  const [ticketErrors, setTicketErrors] = useState({})
+  const [creating, setCreating] = useState(false)
+
+  const [reply, setReply] = useState('')
+  const [sending, setSending] = useState(false)
+  const [pendingAttachment, setPendingAttachment] = useState(null)
+  const [uploadingAttachment, setUploadingAttachment] = useState(false)
+
+  const [closeConfirm, setCloseConfirm] = useState(false)
+  const [closing, setClosing] = useState(false)
+
+  const endRef = useRef(null)
+
+  const loadTickets = async () => {
+    setListLoading(true)
+    const res = await shopService.listMyTickets(user.id)
+    setTickets(res.data || [])
+    if (res.error) toast.error(res.error)
+    setListLoading(false)
+  }
+
+  useEffect(() => {
+    if (!user?.id) return
+    loadTickets()
+  }, [user?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!selectedId) {
+      setThread(null)
+      return
+    }
+    let mounted = true
+    setThreadLoading(true)
+    shopService.getTicketWithMessages(selectedId).then((res) => {
+      if (!mounted) return
+      if (res.error) {
+        toast.error(res.error)
+        setThread(null)
+      } else {
+        setThread(res.data)
+      }
+      setThreadLoading(false)
+    })
+    return () => {
+      mounted = false
+    }
+  }, [selectedId]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // LIVE CHAT — poll the thread every 4s so admin replies appear instantly
+  useEffect(() => {
+    if (!selectedId || !thread || thread.status === 'closed') return
+    const timer = setInterval(async () => {
+      const res = await shopService.getTicketWithMessages(selectedId)
+      if (res.data) {
+        setThread((prev) => {
+          const prevCount = prev?.messages?.length || 0
+          const nextCount = res.data.messages?.length || 0
+          if (nextCount !== prevCount || res.data.status !== prev?.status) return res.data
+          return prev // keep state identity — avoids re-render churn
+        })
+      }
+    }, 4000)
+    return () => clearInterval(timer)
+  }, [selectedId, thread?.status, thread?.messages?.length]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Scroll conversation to the bottom when messages change
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: 'nearest' })
+  }, [thread?.messages?.length, threadLoading])
+
+  const openNewModal = () => {
+    setTicketForm(EMPTY_TICKET)
+    setTicketErrors({})
+    setShowNewModal(true)
+  }
+
+  const createTicket = async (e) => {
+    e.preventDefault()
+    const errors = {
+      subject: ticketForm.subject.trim() ? null : 'A short subject is required.',
+      category: ticketForm.category ? null : 'Pick the category that fits best.',
+      message:
+        ticketForm.message.trim().length >= 10
+          ? null
+          : 'Please describe your issue (at least 10 characters).',
+    }
+    setTicketErrors(errors)
+    if (Object.values(errors).some(Boolean)) return
+
+    setCreating(true)
+    const res = await shopService.createTicket({
+      userId: user.id,
+      subject: ticketForm.subject.trim(),
+      category: ticketForm.category,
+      message: ticketForm.message.trim(),
+    })
+    setCreating(false)
+    if (res.error) {
+      toast.error(res.error)
+      return
+    }
+    toast.success('Ticket created', 'Our support team will reply shortly.')
+    setShowNewModal(false)
+    await loadTickets()
+    setSelectedId(res.data.id)
+  }
+
+  const sendReply = async (e) => {
+    e.preventDefault()
+    const msg = reply.trim()
+    if ((!msg && !pendingAttachment) || !selectedId || thread?.status === 'closed') return
+    setSending(true)
+    let attachmentUrl = null
+    if (pendingAttachment) {
+      setUploadingAttachment(true)
+      const upRes = await shopService.uploadChatAttachment(user.id, pendingAttachment)
+      setUploadingAttachment(false)
+      if (upRes.error) {
+        setSending(false)
+        toast.error(upRes.error)
+        return
+      }
+      attachmentUrl = upRes.data
+    }
+    const res = await shopService.replyToTicket({
+      ticketId: selectedId,
+      userId: user.id,
+      message: msg || '(attachment)',
+      isStaff: false,
+      attachmentUrl,
+    })
+    setSending(false)
+    if (res.error) {
+      toast.error(res.error)
+      return
+    }
+    setThread((prev) =>
+      prev
+        ? { ...prev, messages: [...(prev.messages || []), { ...res.data, sender: { full_name: 'You' } }] }
+        : prev
+    )
+    setReply('')
+    setPendingAttachment(null)
+  }
+
+  const closeTicket = async () => {
+    if (!selectedId) return
+    setClosing(true)
+    const res = await shopService.closeTicket(selectedId)
+    setClosing(false)
+    setCloseConfirm(false)
+    if (res.error) {
+      toast.error(res.error)
+      return
+    }
+    toast.success('Ticket closed')
+    loadTickets()
+    const refreshed = await shopService.getTicketWithMessages(selectedId)
+    if (!refreshed.error) setThread(refreshed.data)
+  }
+
+  const ticketList = (
+    <Card className="flex h-fit flex-col overflow-hidden">
+      <div className="border-b border-ink-100 p-4">
+        <Button size="sm" fullWidth onClick={openNewModal}>
+          <Plus className="h-4 w-4" /> New ticket
+        </Button>
+      </div>
+      <div className="max-h-[480px] overflow-y-auto">
+        {listLoading ? (
+          <div className="space-y-3 p-4">
+            {[0, 1, 2].map((i) => (
+              <Skeleton key={i} className="h-12 w-full rounded-xl" />
+            ))}
+          </div>
+        ) : tickets.length === 0 ? (
+          <div className="p-6">
+            <EmptyState
+              icon={MessageSquare}
+              title="No conversations yet"
+              description="Start a ticket and our team will get back to you quickly."
+              className="py-8"
+            />
+          </div>
+        ) : (
+          <ul className="divide-y divide-ink-100">
+            {tickets.map((t) => {
+              const status = TICKET_STATUS_MAP[t.status]
+              return (
+                <li key={t.id}>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedId(t.id)}
+                    className={cn(
+                      'flex w-full flex-col gap-1 px-4 py-3 text-left transition-colors',
+                      selectedId === t.id
+                        ? 'bg-customer-softer/70 ring-1 ring-inset ring-customer'
+                        : 'hover:bg-ink-50'
+                    )}
+                  >
+                    <span className="flex items-center gap-2">
+                      <span className={cn('h-2 w-2 shrink-0 rounded-full', DOT_COLORS[status?.color] || 'bg-ink-300')} />
+                      <span className="min-w-0 flex-1 truncate text-sm font-bold text-ink-800">{t.subject}</span>
+                    </span>
+                    <span className="flex items-center justify-between gap-2 pl-4">
+                      <span className="truncate text-[11px] text-ink-400">{timeAgo(t.created_at)}</span>
+                      <Badge color="gray" className="!px-2 !py-0 !text-[10px]">{t.category}</Badge>
+                    </span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </div>
+    </Card>
+  )
+
+  const threadPane = (
+    <Card className="flex min-h-[540px] flex-col overflow-hidden">
+      {!selectedId ? (
+        <div className="flex flex-1 items-center justify-center">
+          <EmptyState
+            icon={Ticket}
+            title="Select a conversation"
+            description="Pick a ticket on the left, or create a new one — we typically reply within a few hours."
+            className="py-10"
+          />
+        </div>
+      ) : threadLoading ? (
+        <div className="space-y-3 p-5">
+          {[0, 1, 2, 3].map((i) => (
+            <Skeleton key={i} className={cn('h-14 w-2/3 rounded-2xl', i % 2 && 'ml-auto')} />
+          ))}
+        </div>
+      ) : !thread ? (
+        <div className="flex flex-1 items-center justify-center">
+          <EmptyState icon={XCircle} title="Could not load this conversation" />
+        </div>
+      ) : (
+        <>
+          {/* Thread header */}
+          <div className="flex flex-wrap items-center gap-2 border-b border-ink-100 px-5 py-4">
+            <button
+              type="button"
+              onClick={() => setSelectedId(null)}
+              className="rounded-lg p-1.5 text-ink-500 hover:bg-ink-100 lg:hidden"
+              aria-label="Back to ticket list"
+            >
+              <ArrowLeft className="h-4 w-4" />
+            </button>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-bold text-ink-900">{thread.subject}</p>
+              <p className="mt-0.5 text-xs text-ink-400">
+                {thread.category} · opened {timeAgo(thread.created_at)}
+              </p>
+            </div>
+            <StatusBadge value={thread.status} map={TICKET_STATUS_MAP} />
+            {thread.status !== 'closed' && (
+              <Button size="xs" variant="outline" onClick={() => setCloseConfirm(true)}>
+                Close ticket
+              </Button>
+            )}
+          </div>
+
+          {/* Messages */}
+          <div className="flex-1 space-y-4 overflow-y-auto bg-ink-50/60 px-5 py-4">
+            {(thread.messages || []).map((m) => {
+              const mine = !m.is_staff
+              return (
+                <div key={m.id} className={cn('flex', mine ? 'justify-end' : 'justify-start')}>
+                  <div className="max-w-[85%] sm:max-w-[70%]">
+                    {!mine && (
+                      <p className="mb-1 flex items-center gap-1.5 text-xs font-bold text-ink-500">
+                        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-customer-softer text-[9px] font-bold text-customer-dark">
+                          {initials(m.sender?.full_name || 'ST')}
+                        </span>
+                        {m.sender?.full_name || 'Support team'}
+                      </p>
+                    )}
+                    <div
+                      className={cn(
+                        'rounded-2xl px-4 py-2.5 text-sm leading-relaxed shadow-sm',
+                        mine
+                          ? 'rounded-br-sm bg-customer text-white'
+                          : 'rounded-bl-sm border border-ink-100 bg-white text-ink-800'
+                      )}
+                    >
+                      {m.message}
+                      {m.attachment_url && (
+                        <a href={m.attachment_url} target="_blank" rel="noreferrer" className="mt-2 block">
+                          <img
+                            src={m.attachment_url}
+                            alt="Attachment"
+                            className="max-h-48 rounded-xl border border-white/20 object-cover"
+                          />
+                        </a>
+                      )}
+                    </div>
+                    <p className={cn('mt-1 text-[11px] text-ink-400', mine && 'text-right')}>
+                      {timeAgo(m.created_at)}
+                    </p>
+                  </div>
+                </div>
+              )
+            })}
+            <div ref={endRef} />
+          </div>
+
+          {/* Reply box */}
+          <div className="border-t border-ink-100 p-4">
+            {thread.status === 'closed' ? (
+              <p className="rounded-xl bg-ink-50 px-4 py-3 text-center text-sm text-ink-500">
+                This conversation is closed. Need more help? Open a new ticket.
+              </p>
+            ) : (
+              <form onSubmit={sendReply} className="space-y-2">
+                {pendingAttachment && (
+                  <div className="flex items-center gap-2 rounded-xl bg-ink-50 px-3 py-2">
+                    <ImageIcon className="h-4 w-4 text-ink-400" />
+                    <span className="flex-1 truncate text-xs text-ink-500">{pendingAttachment.name}</span>
+                    <button type="button" onClick={() => setPendingAttachment(null)} className="text-ink-400 hover:text-red-500" aria-label="Remove attachment">
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
+                <div className="flex items-center gap-2">
+                  <label
+                    className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-ink-200 text-ink-500 transition hover:border-customer hover:text-customer"
+                    title="Attach an image (stored in the chat-attachments bucket)"
+                  >
+                    <Paperclip className="h-4 w-4" />
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => setPendingAttachment(e.target.files?.[0] || null)}
+                    />
+                  </label>
+                  <Input
+                    value={reply}
+                    onChange={(e) => setReply(e.target.value)}
+                    placeholder="Type your reply…"
+                  />
+                  <Button type="submit" loading={sending || uploadingAttachment} disabled={(!reply.trim() && !pendingAttachment)} aria-label="Send reply">
+                    <Send className="h-4 w-4" />
+                  </Button>
+                </div>
+              </form>
+            )}
+          </div>
+        </>
+      )}
+    </Card>
+  )
+
+  return (
+    <div className="mx-auto max-w-6xl">
+      <PageHeader
+        title="Support Center"
+        description="Conversations with the MT Aura support team."
+      />
+
+      {/* Mobile: list OR thread; Desktop: both panes */}
+      <div className="grid gap-6 lg:grid-cols-[320px,1fr]">
+        <div className={cn('lg:block', selectedId ? 'hidden' : 'block')}>{ticketList}</div>
+        <div className={cn('lg:block', selectedId ? 'block' : 'hidden')}>{threadPane}</div>
+      </div>
+
+      {/* New ticket modal */}
+      {showNewModal && (
+        <Modal
+          open
+          title="New support ticket"
+          description="Tell us what went wrong and we will sort it out."
+          onClose={() => setShowNewModal(false)}
+        >
+          <form onSubmit={createTicket} className="space-y-4">
+            <Field label="Subject" required error={ticketErrors.subject}>
+              <Input
+                value={ticketForm.subject}
+                onChange={(e) => setTicketForm((f) => ({ ...f, subject: e.target.value }))}
+                placeholder="e.g. Order #MTA-1234 arrived damaged"
+                maxLength={120}
+              />
+            </Field>
+            <Field label="Category" required error={ticketErrors.category}>
+              <Select
+                value={ticketForm.category}
+                onChange={(e) => setTicketForm((f) => ({ ...f, category: e.target.value }))}
+                options={TICKET_CATEGORIES.map((c) => ({ value: c, label: c }))}
+                placeholder="Select a category"
+                error={ticketErrors.category}
+              />
+            </Field>
+            <Field label="Message" required error={ticketErrors.message}>
+              <Textarea
+                rows={5}
+                value={ticketForm.message}
+                onChange={(e) => setTicketForm((f) => ({ ...f, message: e.target.value }))}
+                placeholder="Describe the issue, include order numbers and any details that help us help you…"
+              />
+            </Field>
+            <div className="flex justify-end gap-2 pt-1">
+              <Button variant="outline" onClick={() => setShowNewModal(false)} disabled={creating}>
+                Cancel
+              </Button>
+              <Button type="submit" loading={creating}>
+                Create ticket
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {/* Close ticket confirm */}
+      <ConfirmDialog
+        open={closeConfirm}
+        onClose={() => setCloseConfirm(false)}
+        onConfirm={closeTicket}
+        loading={closing}
+        title="Close this ticket?"
+        message={
+          thread
+            ? `"${thread.subject}" will be closed. You can always open a new ticket if the issue comes back.`
+            : ''
+        }
+        confirmText="Close ticket"
+      />
+    </div>
+  )
+}

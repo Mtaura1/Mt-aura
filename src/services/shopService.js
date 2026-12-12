@@ -1,0 +1,607 @@
+import { supabase, getErrorMessage } from '../lib/supabase'
+import { generateOrderNumber } from '../utils/format'
+import { marketService } from './marketService'
+
+const FALLBACK_SETTINGS = { shipping_fee: 4.99, free_shipping_threshold: 99, tax_rate: 5 }
+
+/**
+ * Customer shopping service — cart, wishlist, addresses, orders,
+ * returns, reviews, notifications and support tickets.
+ */
+
+export const shopService = {
+  // ── Cart ────────────────────────────────────────────────────────────────
+  async getCart(userId) {
+    try {
+      const { data, error } = await supabase
+        .from('cart_items')
+        .select('*, product:products(*, category:categories(id, name, slug))')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: true })
+      if (error) throw error
+      return { data }
+    } catch (error) {
+      return { data: [], error: getErrorMessage(error) }
+    }
+  },
+
+  async addToCart(userId, productId, quantity = 1) {
+    try {
+      // Merge with an existing line for the same product
+      const { data: existing } = await supabase
+        .from('cart_items')
+        .select('id, quantity')
+        .eq('user_id', userId)
+        .eq('product_id', productId)
+        .maybeSingle()
+
+      if (existing) {
+        const { error } = await supabase
+          .from('cart_items')
+          .update({ quantity: existing.quantity + quantity })
+          .eq('id', existing.id)
+        if (error) throw error
+      } else {
+        const { error } = await supabase.from('cart_items').insert({
+          user_id: userId,
+          product_id: productId,
+          quantity,
+        })
+        if (error) throw error
+      }
+      return {}
+    } catch (error) {
+      return { error: getErrorMessage(error) }
+    }
+  },
+
+  async updateCartItem(itemId, quantity) {
+    const { error } = await supabase.from('cart_items').update({ quantity }).eq('id', itemId)
+    return error ? { error: getErrorMessage(error) } : {}
+  },
+
+  async removeCartItem(itemId) {
+    const { error } = await supabase.from('cart_items').delete().eq('id', itemId)
+    return error ? { error: getErrorMessage(error) } : {}
+  },
+
+  async clearCart(userId) {
+    const { error } = await supabase.from('cart_items').delete().eq('user_id', userId)
+    return error ? { error: getErrorMessage(error) } : {}
+  },
+
+  // ── Wishlist ────────────────────────────────────────────────────────────
+  async getWishlist(userId) {
+    try {
+      const { data, error } = await supabase
+        .from('wishlist_items')
+        .select('*, product:products(*, category:categories(id, name, slug))')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: false })
+      if (error) throw error
+      return { data }
+    } catch (error) {
+      return { data: [], error: getErrorMessage(error) }
+    }
+  },
+
+  async toggleWishlist(userId, productId) {
+    try {
+      const { data: existing } = await supabase
+        .from('wishlist_items')
+        .select('id')
+        .eq('user_id', userId)
+        .eq('product_id', productId)
+        .maybeSingle()
+
+      if (existing) {
+        const { error } = await supabase.from('wishlist_items').delete().eq('id', existing.id)
+        if (error) throw error
+        return { added: false }
+      }
+      const { error } = await supabase.from('wishlist_items').insert({ user_id: userId, product_id: productId })
+      if (error) throw error
+      return { added: true }
+    } catch (error) {
+      return { error: getErrorMessage(error) }
+    }
+  },
+
+  // ── Addresses ───────────────────────────────────────────────────────────
+  async listAddresses(userId) {
+    try {
+      const { data, error } = await supabase
+        .from('addresses')
+        .select('*')
+        .eq('user_id', userId)
+        .order('is_default', { ascending: false })
+        .order('created_at', { ascending: false })
+      if (error) throw error
+      return { data: data || [] }
+    } catch (error) {
+      return { data: [], error: getErrorMessage(error) }
+    }
+  },
+
+  async addAddress(userId, address) {
+    try {
+      if (address.is_default) {
+        await supabase.from('addresses').update({ is_default: false }).eq('user_id', userId)
+      }
+      const { data, error } = await supabase
+        .from('addresses')
+        .insert({ ...address, user_id: userId })
+        .select()
+        .single()
+      if (error) throw error
+      return { data }
+    } catch (error) {
+      return { error: getErrorMessage(error) }
+    }
+  },
+
+  async updateAddress(addressId, patch) {
+    const { data, error } = await supabase.from('addresses').update(patch).eq('id', addressId).select().single()
+    return error ? { error: getErrorMessage(error) } : { data }
+  },
+
+  async deleteAddress(addressId) {
+    const { error } = await supabase.from('addresses').delete().eq('id', addressId)
+    return error ? { error: getErrorMessage(error) } : {}
+  },
+
+  async setDefaultAddress(userId, addressId) {
+    try {
+      await supabase.from('addresses').update({ is_default: false }).eq('user_id', userId)
+      const { error } = await supabase.from('addresses').update({ is_default: true }).eq('id', addressId)
+      if (error) throw error
+      return {}
+    } catch (error) {
+      return { error: getErrorMessage(error) }
+    }
+  },
+
+  // ── Orders ──────────────────────────────────────────────────────────────
+  /**
+   * Place an order from explicit line items.
+   * items: [{ product_id, quantity }]
+   */
+  async createOrder({ userId, address, items, paymentMethod = 'cash_on_delivery', promoCode = '' }) {
+    try {
+      if (!Array.isArray(items) || items.length === 0) return { error: 'Your cart is empty.' }
+
+      // Re-read prices/stock from the database (never trust the client)
+      const ids = items.map((i) => i.product_id)
+      const { data: products, error: pErr } = await supabase.from('products').select('id, name, price, stock, sku').in('id', ids)
+      if (pErr) throw pErr
+      const productMap = new Map((products || []).map((p) => [p.id, p]))
+
+      const lines = []
+      let subtotal = 0
+      for (const item of items) {
+        const product = productMap.get(item.product_id)
+        if (!product) return { error: 'A product in your cart is no longer available.' }
+        const qty = Math.max(1, Math.floor(item.quantity))
+        if (product.stock < qty) {
+          return { error: `"${product.name}" only has ${product.stock} unit(s) left. Please update your cart.` }
+        }
+        const lineTotal = Number(product.price) * qty
+        subtotal += lineTotal
+        lines.push({
+          product_id: product.id,
+          product_name: product.name,
+          product_sku: product.sku || '',
+          unit_price: Number(product.price),
+          quantity: qty,
+          subtotal: lineTotal,
+        })
+      }
+
+      // Platform settings for shipping/tax
+      const { data: settings } = await marketService.getSiteSettings()
+      const s = { ...FALLBACK_SETTINGS, ...settings }
+      const freeThreshold = Number(s.free_shipping_threshold) || 0
+      const shippingFee = freeThreshold > 0 && subtotal >= freeThreshold ? 0 : Number(s.shipping_fee) || 0
+      const taxRate = Number(s.tax_rate) || 0
+      const tax = Number(((subtotal * taxRate) / 100).toFixed(2))
+
+      // Promotion
+      let discount = 0
+      let appliedPromo = null
+      if (promoCode) {
+        const promoResult = await marketService.validatePromoCode(promoCode)
+        if (promoResult.error) return { error: promoResult.error }
+        appliedPromo = promoResult.data
+        discount =
+          appliedPromo.discount_type === 'percentage'
+            ? Number(((subtotal * Number(appliedPromo.discount_value)) / 100).toFixed(2))
+            : Math.min(Number(appliedPromo.discount_value), subtotal)
+      }
+
+      const total = Math.max(0, Number((subtotal + shippingFee + tax - discount).toFixed(2)))
+      const isCard = paymentMethod === 'card'
+
+      const { data: order, error: oErr } = await supabase
+        .from('orders')
+        .insert({
+          order_number: generateOrderNumber(),
+          customer_id: userId,
+          status: 'pending',
+          payment_status: isCard ? 'paid' : 'pending',
+          payment_method: paymentMethod,
+          subtotal,
+          shipping_fee: shippingFee,
+          tax,
+          discount,
+          promo_code: appliedPromo ? appliedPromo.code : null,
+          total,
+          shipping_address: {
+            full_name: address.full_name,
+            phone: address.phone,
+            line1: address.line1,
+            line2: address.line2 || '',
+            city: address.city,
+            state: address.state || '',
+            postal_code: address.postal_code,
+            country: address.country,
+          },
+        })
+        .select()
+        .single()
+      if (oErr) throw oErr
+
+      const itemsWithOrder = lines.map((line) => ({ ...line, order_id: order.id }))
+      const { error: iErr } = await supabase.from('order_items').insert(itemsWithOrder)
+      if (iErr) throw iErr
+
+      const { error: payErr } = await supabase.from('payments').insert({
+        order_id: order.id,
+        amount: total,
+        method: paymentMethod,
+        status: isCard ? 'paid' : 'pending',
+        transaction_ref: isCard ? `MOCK-${generateOrderNumber()}` : null,
+      })
+      if (payErr) console.warn('payment row failed:', payErr.message)
+
+      if (appliedPromo) {
+        await supabase.rpc('apply_promotion', { p_code: appliedPromo.code }).then(
+          () => {},
+          () => {}
+        )
+      }
+
+      // Notify the customer
+      await supabase.from('notifications').insert({
+        user_id: userId,
+        title: 'Order placed successfully',
+        message: `Your order ${order.order_number} has been received and is being processed.`,
+        type: 'order',
+        link: '/account/orders',
+      })
+
+      return { data: order }
+    } catch (error) {
+      return { error: getErrorMessage(error) }
+    }
+  },
+
+  async listMyOrders(userId, { page = 1, perPage = 10, status = '' } = {}) {
+    try {
+      let query = supabase
+        .from('orders')
+        .select('*, items:order_items(count)', { count: 'exact' })
+        .eq('customer_id', userId)
+      if (status) query = query.eq('status', status)
+      query = query
+        .order('created_at', { ascending: false })
+        .range((page - 1) * perPage, page * perPage - 1)
+      const { data, count, error } = await query
+      if (error) throw error
+      return {
+        items: data || [],
+        total: count || 0,
+        pages: Math.max(1, Math.ceil((count || 0) / perPage)),
+      }
+    } catch (error) {
+      return { items: [], total: 0, pages: 1, error: getErrorMessage(error) }
+    }
+  },
+
+  async getMyOrder(userId, orderId) {
+    try {
+      const { data, error } = await supabase
+        .from('orders')
+        .select(
+          '*, items:order_items(*, product:products(id, slug, images)), payment:payments(*), returns:return_requests(*)'
+        )
+        .eq('id', orderId)
+        .eq('customer_id', userId)
+        .single()
+      if (error) throw error
+      return { data }
+    } catch (error) {
+      return { error: getErrorMessage(error) }
+    }
+  },
+
+  /** Tracking timeline rows for one order (order_status_history). */
+  async getOrderHistory(orderId) {
+    try {
+      const { data, error } = await supabase
+        .from('order_status_history')
+        .select('*')
+        .eq('order_id', orderId)
+        .order('created_at', { ascending: true })
+      if (error) throw error
+      return { data: data || [] }
+    } catch (error) {
+      return { data: [], error: getErrorMessage(error) }
+    }
+  },
+
+  async cancelMyOrder(orderId) {
+    try {
+      const { data, error } = await supabase
+        .from('orders')
+        .update({ status: 'cancelled' })
+        .eq('id', orderId)
+        .in('status', ['pending', 'confirmed'])
+        .select()
+        .single()
+      if (error) throw error
+      await supabase.from('notifications').insert({
+        user_id: data.customer_id,
+        title: 'Order cancelled',
+        message: `Your order ${data.order_number} was cancelled at your request.`,
+        type: 'order',
+        link: '/account/orders',
+      })
+      return { data }
+    } catch (error) {
+      return { error: getErrorMessage(error) }
+    }
+  },
+
+  /** Mark COD / bank transfer order as paid by the customer (mock checkout). */
+  async markOrderPaidMock(orderId) {
+    try {
+      const { error } = await supabase.from('orders').update({ payment_status: 'paid' }).eq('id', orderId)
+      if (error) throw error
+      const { error: pErr } = await supabase.from('payments').update({ status: 'paid' }).eq('order_id', orderId)
+      if (pErr) console.warn('payment update failed', pErr.message)
+      return {}
+    } catch (error) {
+      return { error: getErrorMessage(error) }
+    }
+  },
+
+  // ── Returns ─────────────────────────────────────────────────────────────
+  async createReturnRequest({ userId, orderId, orderItemId, reason, description }) {
+    try {
+      const { data, error } = await supabase
+        .from('return_requests')
+        .insert({
+          user_id: userId,
+          order_id: orderId,
+          order_item_id: orderItemId,
+          reason,
+          description: description || '',
+          status: 'pending',
+        })
+        .select()
+        .single()
+      if (error) throw error
+      return { data }
+    } catch (error) {
+      return { error: getErrorMessage(error) }
+    }
+  },
+
+  async listMyReturns(userId) {
+    try {
+      const { data, error } = await supabase
+        .from('return_requests')
+        .select('*, order:orders(order_number, total, status), item:order_items(product_name, quantity, unit_price)')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: false })
+      if (error) throw error
+      return { data: data || [] }
+    } catch (error) {
+      return { data: [], error: getErrorMessage(error) }
+    }
+  },
+
+  // ── Reviews ─────────────────────────────────────────────────────────────
+  async listMyReviews(userId) {
+    try {
+      const { data, error } = await supabase
+        .from('reviews')
+        .select('*, product:products(id, name, slug, images)')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: false })
+      if (error) throw error
+      return { data: data || [] }
+    } catch (error) {
+      return { data: [], error: getErrorMessage(error) }
+    }
+  },
+
+  async submitReview({ userId, productId, rating, title, comment }) {
+    try {
+      const { data, error } = await supabase
+        .from('reviews')
+        .insert({
+          user_id: userId,
+          product_id: productId,
+          rating,
+          title: title || '',
+          comment: comment || '',
+          status: 'approved',
+        })
+        .select()
+        .single()
+      if (error) throw error
+      return { data }
+    } catch (error) {
+      return { error: getErrorMessage(error) }
+    }
+  },
+
+  async hasPurchasedProduct(userId, productId) {
+    try {
+      const { data, count, error } = await supabase
+        .from('order_items')
+        .select('id', { count: 'exact' })
+        .eq('product_id', productId)
+        .eq('orders.customer_id', userId)
+      if (error) throw error
+      return (count || 0) > 0
+    } catch {
+      return false
+    }
+  },
+
+  // ── Notifications ───────────────────────────────────────────────────────
+  async listMyNotifications(userId, { unreadOnly = false, limit = 50 } = {}) {
+    try {
+      let query = supabase
+        .from('notifications')
+        .select('*')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: false })
+        .limit(limit)
+      if (unreadOnly) query = query.eq('is_read', false)
+      const { data, error } = await query
+      if (error) throw error
+      return { data: data || [] }
+    } catch (error) {
+      return { data: [], error: getErrorMessage(error) }
+    }
+  },
+
+  async unreadNotificationCount(userId) {
+    try {
+      const { count } = await supabase
+        .from('notifications')
+        .select('id', { count: 'exact', head: true })
+        .eq('user_id', userId)
+        .eq('is_read', false)
+      return count || 0
+    } catch {
+      return 0
+    }
+  },
+
+  async markNotificationRead(id) {
+    const { error } = await supabase.from('notifications').update({ is_read: true }).eq('id', id)
+    return error ? { error: getErrorMessage(error) } : {}
+  },
+
+  async markAllNotificationsRead(userId) {
+    const { error } = await supabase.from('notifications').update({ is_read: true }).eq('user_id', userId)
+    return error ? { error: getErrorMessage(error) } : {}
+  },
+
+  // ── Support tickets ─────────────────────────────────────────────────────
+  async createTicket({ userId, subject, category, message }) {
+    try {
+      const { data: ticket, error } = await supabase
+        .from('support_tickets')
+        .insert({ user_id: userId, subject, category, message, status: 'open' })
+        .select()
+        .single()
+      if (error) throw error
+      const { error: mErr } = await supabase.from('support_messages').insert({
+        ticket_id: ticket.id,
+        sender_id: userId,
+        message,
+        is_staff: false,
+      })
+      if (mErr) console.warn('first ticket message failed:', mErr.message)
+      return { data: ticket }
+    } catch (error) {
+      return { error: getErrorMessage(error) }
+    }
+  },
+
+  async listMyTickets(userId) {
+    try {
+      const { data, error } = await supabase
+        .from('support_tickets')
+        .select('*')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: false })
+      if (error) throw error
+      return { data: data || [] }
+    } catch (error) {
+      return { data: [], error: getErrorMessage(error) }
+    }
+  },
+
+  async getTicketWithMessages(ticketId) {
+    try {
+      const { data, error } = await supabase
+        .from('support_tickets')
+        .select('*, messages:support_messages(*, sender:profiles(full_name, role, avatar_url))')
+        .eq('id', ticketId)
+        .single()
+      if (error) throw error
+      return { data }
+    } catch (error) {
+      return { error: getErrorMessage(error) }
+    }
+  },
+
+  async replyToTicket({ ticketId, userId, message, isStaff = false, attachmentUrl = null }) {
+    try {
+      const { data, error } = await supabase
+        .from('support_messages')
+        .insert({
+          ticket_id: ticketId,
+          sender_id: userId,
+          message,
+          is_staff: isStaff,
+          attachment_url: attachmentUrl,
+        })
+        .select()
+        .single()
+      if (error) throw error
+      return { data }
+    } catch (error) {
+      return { error: getErrorMessage(error) }
+    }
+  },
+
+  /**
+   * Upload a chat attachment to the chat-attachments bucket (folder = uid).
+   * Returns the public URL, ready to be attached to a support_message row.
+   */
+  async uploadChatAttachment(userId, file) {
+    try {
+      if (!file.type.startsWith('image/')) {
+        return { error: 'Only image attachments are supported right now.' }
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        return { error: 'Attachment is larger than 5 MB.' }
+      }
+      const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg'
+      const path = `${userId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`
+      const { error: upErr } = await supabase.storage
+        .from('chat-attachments')
+        .upload(path, file, { cacheControl: '3600', upsert: false })
+      if (upErr) throw upErr
+      const { data } = supabase.storage.from('chat-attachments').getPublicUrl(path)
+      return { data: data.publicUrl }
+    } catch (error) {
+      return { error: getErrorMessage(error) }
+    }
+  },
+
+  async closeTicket(ticketId) {
+    const { error } = await supabase
+      .from('support_tickets')
+      .update({ status: 'closed' })
+      .eq('id', ticketId)
+    return error ? { error: getErrorMessage(error) } : {}
+  },
+}

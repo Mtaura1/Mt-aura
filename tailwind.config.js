@@ -1,0 +1,95 @@
+/** @type {import('tailwindcss').Config} */
+export default {
+  content: ['./index.html', './src/**/*.{js,jsx}'],
+  theme: {
+    extend: {
+      colors: {
+        primary: {
+          50: '#FFF7ED',
+          100: '#FFEDD5',
+          200: '#FED7AA',
+          300: '#FDBA74',
+          400: '#FB923C',
+          500: '#F97316',
+          600: '#EA580C',
+          700: '#C2410C',
+          800: '#9A3412',
+          900: '#7C2D12',
+        },
+        ink: {
+          50: '#F8FAFC',
+          100: '#F1F5F9',
+          200: '#E2E8F0',
+          300: '#CBD5E1',
+          400: '#94A3B8',
+          500: '#64748B',
+          600: '#475569',
+          700: '#334155',
+          800: '#1E293B',
+          900: '#0F172A',
+          950: '#020617',
+        },
+        customer: {
+          DEFAULT: '#0D9488',
+          dark: '#0F766E',
+          darker: '#134E4A',
+          light: '#CCFBF1',
+          softer: '#F0FDFA',
+        },
+        admin: {
+          DEFAULT: '#4F46E5',
+          dark: '#3730A3',
+          darker: '#312E81',
+          light: '#E0E7FF',
+          softer: '#EEF2FF',
+        },
+        super: {
+          DEFAULT: '#7C3AED',
+          dark: '#5B21B6',
+          darker: '#4C1D95',
+          light: '#EDE9FE',
+          softer: '#F5F3FF',
+        },
+      },
+      fontFamily: {
+        display: ['Plus Jakarta Sans', 'Inter', 'system-ui', 'sans-serif'],
+        body: ['Inter', 'system-ui', 'sans-serif'],
+      },
+      boxShadow: {
+        card: '0 1px 3px rgba(15,23,42,.06), 0 8px 24px -12px rgba(15,23,42,.10)',
+        pop: '0 10px 28px -8px rgba(234,88,12,.38)',
+        soft: '0 2px 10px -2px rgba(15,23,42,.08)',
+      },
+      keyframes: {
+        'fade-in': {
+          '0%': { opacity: '0' },
+          '100%': { opacity: '1' },
+        },
+        'slide-up': {
+          '0%': { opacity: '0', transform: 'translateY(14px)' },
+          '100%': { opacity: '1', transform: 'translateY(0)' },
+        },
+        'slide-down': {
+          '0%': { opacity: '0', transform: 'translateY(-10px)' },
+          '100%': { opacity: '1', transform: 'translateY(0)' },
+        },
+        shimmer: {
+          '0%': { backgroundPosition: '-400px 0' },
+          '100%': { backgroundPosition: '400px 0' },
+        },
+        'pulse-soft': {
+          '0%, 100%': { opacity: '1' },
+          '50%': { opacity: '.55' },
+        },
+      },
+      animation: {
+        'fade-in': 'fade-in .35s ease-out both',
+        'slide-up': 'slide-up .45s cubic-bezier(.16,1,.3,1) both',
+        'slide-down': 'slide-down .3s cubic-bezier(.16,1,.3,1) both',
+        shimmer: 'shimmer 1.8s linear infinite',
+        'pulse-soft': 'pulse-soft 1.6s ease-in-out infinite',
+      },
+    },
+  },
+  plugins: [],
+}
