@@ -614,7 +614,11 @@ create trigger profiles_protect_columns
   for each row execute function public.protect_profile_columns();
 
 -- Also protect the role catalogue itself: only Super Admins (or the backend)
--- can create / edit / delete roles, permissions or role-permission mappings.
+-- can create / edit / delete roles, permissions, role-permission mappings and
+-- per-admin page grants (admin_permissions).
+-- TABLE-AWARE: this trigger is attached to four tables, and ONLY `roles` has
+-- an `is_system` column — referencing it on the other tables crashed every
+-- DELETE/UPDATE with `record "old" has no field "is_system"`.
 create or replace function public.protect_role_catalogue()
 returns trigger
 language plpgsql
@@ -622,17 +626,27 @@ security definer
 set search_path = public
 as $$
 begin
-  if tg_op = 'DELETE' then
-    if old.is_system then
+  -- System roles can never be deleted, renamed or un-protected (roles only).
+  if tg_table_name = 'roles' then
+    if tg_op = 'DELETE' and old.is_system then
       raise exception 'MT-AURA PROTECTED: system roles cannot be deleted.';
     end if;
+    if tg_op = 'UPDATE' and old.is_system
+       and (new.name is distinct from old.name or new.is_system is distinct from old.is_system) then
+      raise exception 'MT-AURA PROTECTED: system roles cannot be renamed or un-protected.';
+    end if;
   end if;
+
+  -- The backend (SQL Editor / migrations run as postgres|supabase_admin|service_role) always passes.
   if session_user in ('postgres', 'supabase_admin', 'service_role') then
     return coalesce(new, old);
   end if;
+
+  -- Everyone else must be an active Super Admin.
   if not public.is_super_admin() then
-    raise exception 'MT-AURA PROTECTED: roles and permissions are managed by the Super Admin only.';
+    raise exception 'MT-AURA PROTECTED: roles, permissions and page access are managed by the Super Admin only.';
   end if;
+
   return coalesce(new, old);
 end;
 $$;
