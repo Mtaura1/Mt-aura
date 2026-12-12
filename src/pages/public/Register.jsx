@@ -215,7 +215,7 @@ export default function Register() {
       </form>
 
       <p className="mt-5 flex items-center justify-center gap-1.5 text-center text-xs text-ink-400">
-        <Rocket className="h-3.5 w-3.5" /> Free shipping over $99 · 14-day returns · Buyer protection included
+        <Rocket className="h-3.5 w-3.5" /> Free shipping over Rs 5,000 · 14-day returns · Buyer protection included
       </p>
 
       <p className="mt-4 text-center text-sm text-ink-500">

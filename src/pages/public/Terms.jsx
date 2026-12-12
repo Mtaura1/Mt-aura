@@ -29,7 +29,7 @@ const SECTIONS = [
   {
     title: 'Shipping & Delivery',
     paras: [
-      'Standard delivery takes 3–7 business days at a flat rate of $4.99 per order, and is free on every order over $99. Express options are available for select regions at checkout. Estimated delivery windows are provided in good faith but are not guaranteed, as carrier delays outside our control can occur.',
+      'Standard delivery takes 3–7 business days at a flat rate of Rs 250 per order, and is free on every order over Rs 5,000. Express options are available for select regions at checkout. Estimated delivery windows are provided in good faith but are not guaranteed, as carrier delays outside our control can occur.',
       'Risk of loss passes to you upon our delivery of the parcel to the carrier; however, our buyer protection program covers every order, so if a parcel is lost in transit or arrives damaged we will replace or refund it. You are responsible for providing a complete and accurate shipping address — costs arising from incorrect addresses are borne by the customer.',
     ],
   },

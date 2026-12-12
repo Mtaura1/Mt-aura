@@ -27,7 +27,7 @@ export default function Products() {
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink-500 sm:text-base">
             The full MT Aura catalogue — thousands of quality-checked products with honest prices, free shipping
-            over $99 and buyer protection on every order.
+            over Rs 5,000 and buyer protection on every order.
           </p>
           <div className="mt-5 flex flex-wrap gap-2">
             {QUICK_LINKS.map((link) => (

@@ -405,7 +405,7 @@ export default function Products() {
               placeholder="Product name"
             />
           </Field>
-          <Field label="Price (USD)" required error={editErrors.price}>
+          <Field label="Price (PKR)" required error={editErrors.price}>
             <Input
               type="number"
               min="0"
@@ -415,7 +415,7 @@ export default function Products() {
               onChange={(e) => setEditForm({ ...editForm, price: e.target.value })}
             />
           </Field>
-          <Field label="Compare price (USD)" error={editErrors.compare_price} hint="Optional — shows a discount badge.">
+          <Field label="Compare price (PKR)" error={editErrors.compare_price} hint="Optional — shows a discount badge.">
             <Input
               type="number"
               min="0"

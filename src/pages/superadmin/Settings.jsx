@@ -29,10 +29,10 @@ const FIELD_NOTES = {
   site_name: 'Shown across the storefront, transactional emails and invoices.',
   support_email: 'Displayed on the storefront support and contact surfaces.',
   support_phone: 'Displayed on the storefront support and contact surfaces.',
-  shipping_fee: 'Flat fee (USD) added to every order at checkout until the free-shipping threshold is met.',
-  free_shipping_threshold: 'Orders with a subtotal above this amount (USD) ship free.',
+  shipping_fee: 'Flat fee (PKR) added to every order at checkout until the free-shipping threshold is met.',
+  free_shipping_threshold: 'Orders with a subtotal above this amount (PKR) ship free.',
   tax_rate: 'Percentage of the order subtotal added as tax at checkout.',
-  currency: 'ISO currency code used for prices, payments and reports (e.g. USD).',
+  currency: 'ISO currency code used for prices, payments and reports (e.g. PKR).',
   announcement: 'Text for the storefront top bar. Leave empty to hide the announcement bar.',
 }
 

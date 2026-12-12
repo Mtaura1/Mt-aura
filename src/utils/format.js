@@ -4,13 +4,17 @@ export function cn(...classes) {
   return classes.filter(Boolean).join(' ')
 }
 
-export function formatPrice(value, currency = 'USD') {
+/** Store currency — everything in the marketplace is priced in Pakistani Rupees. */
+export const STORE_CURRENCY = 'PKR'
+
+export function formatPrice(value, currency = STORE_CURRENCY) {
   const num = Number(value)
-  if (Number.isNaN(num)) return '$0.00'
-  return new Intl.NumberFormat('en-US', {
+  if (Number.isNaN(num)) return 'Rs 0'
+  return new Intl.NumberFormat('en-PK', {
     style: 'currency',
     currency,
-    minimumFractionDigits: 2,
+    minimumFractionDigits: Number.isInteger(num) ? 0 : 2,
+    maximumFractionDigits: 2,
   }).format(num)
 }
 

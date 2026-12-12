@@ -355,7 +355,7 @@ export default function Banners() {
             <Input
               value={values.subtitle}
               onChange={(e) => setField('subtitle', e.target.value)}
-              placeholder="Free shipping over $99"
+              placeholder="Free shipping over Rs 5,000"
             />
           </Field>
 

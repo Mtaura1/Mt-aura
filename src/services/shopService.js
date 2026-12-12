@@ -2,7 +2,7 @@ import { supabase, getErrorMessage } from '../lib/supabase'
 import { generateOrderNumber } from '../utils/format'
 import { marketService } from './marketService'
 
-const FALLBACK_SETTINGS = { shipping_fee: 4.99, free_shipping_threshold: 99, tax_rate: 5 }
+const FALLBACK_SETTINGS = { shipping_fee: 250, free_shipping_threshold: 5000, tax_rate: 5 }
 
 /**
  * Customer shopping service — cart, wishlist, addresses, orders,
@@ -205,17 +205,25 @@ export const shopService = {
       const taxRate = Number(s.tax_rate) || 0
       const tax = Number(((subtotal * taxRate) / 100).toFixed(2))
 
-      // Promotion
+      // Promotion — try the public promotions catalogue first, then any
+      // support/goodwill coupon issued to this customer by the support team.
       let discount = 0
       let appliedPromo = null
+      let supportCouponUsed = null
       if (promoCode) {
         const promoResult = await marketService.validatePromoCode(promoCode)
-        if (promoResult.error) return { error: promoResult.error }
-        appliedPromo = promoResult.data
-        discount =
-          appliedPromo.discount_type === 'percentage'
-            ? Number(((subtotal * Number(appliedPromo.discount_value)) / 100).toFixed(2))
-            : Math.min(Number(appliedPromo.discount_value), subtotal)
+        if (!promoResult.error) {
+          appliedPromo = promoResult.data
+          discount =
+            appliedPromo.discount_type === 'percentage'
+              ? Number(((subtotal * Number(appliedPromo.discount_value)) / 100).toFixed(2))
+              : Math.min(Number(appliedPromo.discount_value), subtotal)
+        } else {
+          const couponResult = await shopService.redeemSupportCoupon(promoCode, userId, subtotal)
+          if (couponResult.error) return { error: couponResult.error }
+          discount = Number(couponResult.data.discount)
+          supportCouponUsed = couponResult.data.code
+        }
       }
 
       const total = Math.max(0, Number((subtotal + shippingFee + tax - discount).toFixed(2)))
@@ -233,7 +241,7 @@ export const shopService = {
           shipping_fee: shippingFee,
           tax,
           discount,
-          promo_code: appliedPromo ? appliedPromo.code : null,
+          promo_code: supportCouponUsed || (appliedPromo ? appliedPromo.code : null),
           total,
           shipping_address: {
             full_name: address.full_name,
@@ -268,6 +276,14 @@ export const shopService = {
           () => {},
           () => {}
         )
+      } else if (supportCouponUsed) {
+        await supabase.from('notifications').insert({
+          user_id: userId,
+          title: 'Support coupon applied',
+          message: `Your goodwill coupon ${supportCouponUsed} was applied to order ${order.order_number}. Enjoy!`,
+          type: 'promo',
+          link: '/account/orders',
+        })
       }
 
       // Notify the customer
@@ -503,13 +519,20 @@ export const shopService = {
   },
 
   // ── Support tickets ─────────────────────────────────────────────────────
-  async createTicket({ userId, subject, category, message }) {
+  /**
+   * Create a ticket. `orderId` optionally links the conversation to one of
+   * the customer's orders so support can see the full order context.
+   */
+  async createTicket({ userId, subject, category, message, orderId = null }) {
     try {
-      const { data: ticket, error } = await supabase
-        .from('support_tickets')
-        .insert({ user_id: userId, subject, category, message, status: 'open' })
-        .select()
-        .single()
+      const payload = { user_id: userId, subject, category, message, status: 'open', order_id: orderId || null }
+      let { data: ticket, error } = await supabase.from('support_tickets').insert(payload).select().single()
+      // Graceful degradation: if the order_id column migration has not been
+      // applied yet, retry without it so ticket creation never breaks.
+      if (error && orderId && /order_id/i.test(error.message || '')) {
+        delete payload.order_id
+        ;({ data: ticket, error } = await supabase.from('support_tickets').insert(payload).select().single())
+      }
       if (error) throw error
       const { error: mErr } = await supabase.from('support_messages').insert({
         ticket_id: ticket.id,
@@ -526,11 +549,19 @@ export const shopService = {
 
   async listMyTickets(userId) {
     try {
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from('support_tickets')
-        .select('*')
+        .select('*, order:orders(order_number, total, status, created_at)')
         .eq('user_id', userId)
         .order('created_at', { ascending: false })
+      // Migration not applied yet → retry without the order embed.
+      if (error && /relationship|orders/i.test(error.message || '')) {
+        ;({ data, error } = await supabase
+          .from('support_tickets')
+          .select('*')
+          .eq('user_id', userId)
+          .order('created_at', { ascending: false }))
+      }
       if (error) throw error
       return { data: data || [] }
     } catch (error) {
@@ -540,11 +571,21 @@ export const shopService = {
 
   async getTicketWithMessages(ticketId) {
     try {
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from('support_tickets')
-        .select('*, messages:support_messages(*, sender:profiles(full_name, role, avatar_url))')
+        .select(
+          '*, order:orders(id, order_number, total, status, payment_status, created_at, tracking_number, carrier), messages:support_messages(*, sender:profiles(full_name, role, avatar_url))'
+        )
         .eq('id', ticketId)
         .single()
+      // Migration not applied yet → retry without the order embed.
+      if (error && /relationship|orders/i.test(error.message || '')) {
+        ;({ data, error } = await supabase
+          .from('support_tickets')
+          .select('*, messages:support_messages(*, sender:profiles(full_name, role, avatar_url))')
+          .eq('id', ticketId)
+          .single())
+      }
       if (error) throw error
       return { data }
     } catch (error) {
@@ -594,6 +635,40 @@ export const shopService = {
       return { data: data.publicUrl }
     } catch (error) {
       return { error: getErrorMessage(error) }
+    }
+  },
+
+  /**
+   * Redeem a support-issued (goodwill) coupon at checkout.
+   * The RPC validates ownership/expiry/minimum subtotal atomically and marks
+   * the coupon used, returning the discount amount.
+   */
+  async redeemSupportCoupon(code, userId, subtotal) {
+    try {
+      const { data, error } = await supabase.rpc('redeem_support_coupon', {
+        p_code: (code || '').trim().toUpperCase(),
+        p_user_id: userId,
+        p_subtotal: Number(subtotal) || 0,
+      })
+      if (error) throw error
+      return { data: { code: (code || '').trim().toUpperCase(), discount: Number(data) || 0 } }
+    } catch (error) {
+      return { error: getErrorMessage(error) }
+    }
+  },
+
+  /** Coupons the support team has issued to this customer (used + unused). */
+  async listMyCoupons(userId) {
+    try {
+      const { data, error } = await supabase
+        .from('support_coupons')
+        .select('*, order:orders(order_number, total, status)')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: false })
+      if (error) throw error
+      return { data: data || [] }
+    } catch (error) {
+      return { data: [], error: getErrorMessage(error) }
     }
   },
 

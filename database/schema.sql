@@ -1852,7 +1852,7 @@ $$;
 -- Promotions
 insert into public.promotions (title, description, code, discount_type, discount_value, min_order, starts_at, ends_at, usage_limit, is_active) values
   ('Welcome Offer', '10% off your first MT Aura order. Applies at checkout.', 'WELCOME10', 'percentage', 10, 0, now(), now() + interval '90 days', 500, true),
-  ('Flash Five', 'Flat $5 off orders over $30.', 'SAVE5', 'fixed', 5, 30, now(), now() + interval '60 days', 200, true)
+  ('Flash Five', 'Flat Rs 500 off orders over Rs 3,000.', 'SAVE5', 'fixed', 500, 3000, now(), now() + interval '60 days', 200, true)
 on conflict (code) do nothing;
 
 -- Platform settings (read by checkout: shipping fee, tax, thresholds)
@@ -1860,15 +1860,15 @@ insert into public.platform_settings (key, value) values
   ('site_name',               '"MT Aura"'::jsonb),
   ('tagline',                 '"Shop Smart · Live Better"'::jsonb),
   ('support_email',           '"support@mtaura.shop"'::jsonb),
-  ('support_phone',           '"+1 (800) 555-0182"'::jsonb),
-  ('currency',                '"USD"'::jsonb),
+  ('support_phone',           '"+92 300 1234567"'::jsonb),
+  ('currency',                '"PKR"'::jsonb),
   ('maintenance_mode',        'false'::jsonb),
-  ('shipping_fee',            '4.99'::jsonb),
-  ('express_fee',             '12.99'::jsonb),
-  ('free_shipping_threshold', '59'::jsonb),
+  ('shipping_fee',            '250'::jsonb),
+  ('express_fee',             '600'::jsonb),
+  ('free_shipping_threshold', '5000'::jsonb),
   ('tax_rate',                '5'::jsonb),
   ('return_window_days',      '15'::jsonb),
-  ('announcement',            '"Free shipping on orders over $59 — MT Aura summer event is live!"'::jsonb)
+  ('announcement',            '"Free shipping on orders over Rs 5,000 — MT Aura summer event is live!"'::jsonb)
 on conflict (key) do nothing;
 
 -- ============================================================================
@@ -1903,7 +1903,7 @@ begin
   v_sub  := v_prod.price * 1;
   select id, price, name, sku into v_prod from public.products where slug = 'portable-bluetooth-speaker';
   v_sub  := v_sub + v_prod.price * 2;
-  v_ship := case when v_sub >= 59 then 0 else 4.99 end;
+  v_ship := case when v_sub >= 5000 then 0 else 250 end;
   v_tax  := round(v_sub * 0.05, 2);
   v_total := v_sub + v_ship + v_tax;
 
@@ -1933,7 +1933,7 @@ begin
   -- ── ORDER 2 · MTA-DEMO-1002 · shipped (with tracking number) ───────────────
   select id, price, name, sku into v_prod from public.products where slug = 'smart-watch-pro-series-5';
   v_sub  := v_prod.price * 1;
-  v_ship := case when v_sub >= 59 then 0 else 4.99 end;
+  v_ship := case when v_sub >= 5000 then 0 else 250 end;
   v_tax  := round(v_sub * 0.05, 2);
   v_total := v_sub + v_ship + v_tax;
 
@@ -1962,7 +1962,7 @@ begin
   v_sub  := v_prod.price * 1;
   select id, price, name, sku into v_prod from public.products where slug = 'everyday-cotton-crew-tee';
   v_sub  := v_sub + v_prod.price * 2;
-  v_ship := case when v_sub >= 59 then 0 else 4.99 end;
+  v_ship := case when v_sub >= 5000 then 0 else 250 end;
   v_tax  := round(v_sub * 0.05, 2);
   v_total := v_sub + v_ship + v_tax;
 
@@ -1988,7 +1988,7 @@ begin
   -- ── ORDER 4 · MTA-DEMO-1004 · pending ──────────────────────────────────────
   select id, price, name, sku into v_prod from public.products where slug = '4k-ultra-hd-action-camera';
   v_sub  := v_prod.price * 1;
-  v_ship := case when v_sub >= 59 then 0 else 4.99 end;
+  v_ship := case when v_sub >= 5000 then 0 else 250 end;
   v_tax  := round(v_sub * 0.05, 2);
   v_disc := round(v_sub * 0.10, 2);   -- WELCOME10 applied
   v_total := v_sub + v_ship + v_tax - v_disc;
@@ -2009,7 +2009,7 @@ begin
   -- ── ORDER 5 · MTA-DEMO-1005 · cancelled ────────────────────────────────────
   select id, price, name, sku into v_prod from public.products where slug = 'rgb-mechanical-keyboard';
   v_sub  := v_prod.price * 1;
-  v_ship := case when v_sub >= 59 then 0 else 4.99 end;
+  v_ship := case when v_sub >= 5000 then 0 else 250 end;
   v_tax  := round(v_sub * 0.05, 2);
   v_total := v_sub + v_ship + v_tax;
 

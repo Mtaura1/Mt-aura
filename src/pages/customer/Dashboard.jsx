@@ -4,7 +4,7 @@ import {
   ShoppingBag, Truck, Heart, Bell, ChevronRight, ArrowRight, PackageSearch,
   ShoppingCart, Store, LifeBuoy,
 } from 'lucide-react'
-import { Card, CardHeader, StatCard, Skeleton, LinkButton, EmptyState } from '../../components/ui'
+import { Card, CardHeader, StatCard, Skeleton, LinkButton, EmptyState, StatusBadge } from '../../components/ui'
 import { useAuth } from '../../context/AuthContext'
 import { useWishlist } from '../../context/WishlistContext'
 import { shopService } from '../../services/shopService'
@@ -180,7 +180,7 @@ export default function Dashboard() {
         <ShoppingBag className="pointer-events-none absolute -right-6 -top-8 h-44 w-44 text-white/5" />
         <h3 className="font-display text-xl font-extrabold sm:text-2xl">Continue shopping</h3>
         <p className="mt-1.5 max-w-lg text-sm leading-relaxed text-customer-light/90">
-          Thousands of curated products are waiting. Free shipping on orders over $99 — and returns are always painless.
+          Thousands of curated products are waiting. Free shipping on orders over Rs 5,000 — and returns are always painless.
         </p>
         <Link
           to="/products"

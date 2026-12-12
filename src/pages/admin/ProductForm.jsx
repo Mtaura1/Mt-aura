@@ -333,7 +333,7 @@ export default function ProductForm() {
           <Card>
             <CardHeader title="Pricing" subtitle="Selling price, optional strike-through compare price and SKU" />
             <div className="space-y-5 p-5">
-              <SectionTitle icon={DollarSign} title="Money & SKU" subtitle="Prices in USD" />
+              <SectionTitle icon={DollarSign} title="Money & SKU" subtitle="Prices in PKR" />
               <div className="grid gap-5 sm:grid-cols-2">
                 <Field label="Price" required error={errors.price}>
                   <Input

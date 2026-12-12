@@ -233,7 +233,7 @@ export const adminService = {
       const { data, error } = await supabase
         .from('orders')
         .select(
-          '*, customer:profiles!orders_customer_id_fkey(id, full_name, email, phone, avatar_url), items:order_items(*, product:products(id, slug, images)), payment:payments(*)'
+          '*, customer:profiles!orders_customer_id_fkey(id, full_name, email, phone, avatar_url), items:order_items(*, product:products(id, slug, images)), payment:payments(*), returns:return_requests(*, item:order_items(product_name, quantity, unit_price))'
         )
         .eq('id', id)
         .single()
@@ -436,11 +436,24 @@ export const adminService = {
     try {
       let query = supabase
         .from('support_tickets')
-        .select('*, user:profiles!support_tickets_user_id_fkey(full_name, email, role)', { count: 'exact' })
+        .select(
+          '*, user:profiles!support_tickets_user_id_fkey(full_name, email, role), order:orders(order_number, total, status)',
+          { count: 'exact' }
+        )
       if (status) query = query.eq('status', status)
       if (search) query = query.or(`subject.ilike.%${search}%,message.ilike.%${search}%`)
       query = query.order('created_at', { ascending: false })
-      const { data, count, error } = await query.range((page - 1) * perPage, page * perPage - 1)
+      let { data, count, error } = await query.range((page - 1) * perPage, page * perPage - 1)
+      // Migration not applied yet → retry without the order embed.
+      if (error && /relationship|orders/i.test(error.message || '')) {
+        query = supabase
+          .from('support_tickets')
+          .select('*, user:profiles!support_tickets_user_id_fkey(full_name, email, role)', { count: 'exact' })
+        if (status) query = query.eq('status', status)
+        if (search) query = query.or(`subject.ilike.%${search}%,message.ilike.%${search}%`)
+        query = query.order('created_at', { ascending: false })
+        ;({ data, count, error } = await query.range((page - 1) * perPage, page * perPage - 1))
+      }
       if (error) throw error
       return {
         items: data || [],
@@ -461,6 +474,101 @@ export const adminService = {
       return { data }
     } catch (error) {
       return { error: getErrorMessage(error) }
+    }
+  },
+
+  /** Link (or unlink) an order to a support ticket and return the ticket with the order embed. */
+  async setTicketOrder(ticketId, orderId) {
+    try {
+      const { data, error } = await supabase
+        .from('support_tickets')
+        .update({ order_id: orderId || null })
+        .eq('id', ticketId)
+        .select(
+          '*, order:orders(id, order_number, total, status, payment_status, created_at, tracking_number, carrier)'
+        )
+        .single()
+      if (error) throw error
+      return { data }
+    } catch (error) {
+      const msg = error?.message || String(error)
+      if (/order_id|relationship|orders/i.test(msg)) {
+        return { error: 'Run the update_support_coupons_pkr.sql migration in Supabase to enable order-linked tickets.' }
+      }
+      return { error: getErrorMessage(error) }
+    }
+  },
+
+  /**
+   * Issue a goodwill coupon to a customer from a support conversation.
+   * Creates a personal, single-use code in support_coupons, notifies the
+   * customer in-app and returns the row (including the generated code).
+   */
+  async issueSupportCoupon({
+    userId,
+    orderId = null,
+    ticketId = null,
+    createdBy,
+    discountType = 'fixed',
+    discountValue,
+    minSubtotal = 0,
+    validDays = 14,
+    note = '',
+  }) {
+    try {
+      const code = `AURA-${Math.random().toString(36).slice(2, 8).toUpperCase()}`
+      const expiresAt = new Date(Date.now() + Math.max(1, Number(validDays) || 14) * 864e5).toISOString()
+      const { data, error } = await supabase
+        .from('support_coupons')
+        .insert({
+          code,
+          user_id: userId,
+          order_id: orderId || null,
+          ticket_id: ticketId || null,
+          discount_type: discountType === 'percentage' ? 'percentage' : 'fixed',
+          discount_value: Number(discountValue) || 0,
+          min_subtotal: Number(minSubtotal) || 0,
+          expires_at: expiresAt,
+          note: note || '',
+          created_by: createdBy || null,
+        })
+        .select()
+        .single()
+      if (error) throw error
+
+      const valueLabel =
+        data.discount_type === 'percentage'
+          ? `${data.discount_value}% off`
+          : `Rs ${data.discount_value} off`
+      await supabase.from('notifications').insert({
+        user_id: userId,
+        title: 'A coupon from MT Aura support',
+        message: `We are sorry about the trouble. Here is ${valueLabel} as a goodwill gesture — use code ${code} at checkout (valid until ${expiresAt.slice(0, 10)}).`,
+        type: 'promo',
+        link: '/account/support',
+      })
+      return { data }
+    } catch (error) {
+      return { error: getErrorMessage(error) }
+    }
+  },
+
+  /** Coupons already issued for a customer / order / ticket. */
+  async listSupportCoupons({ userId, orderId = '', ticketId = '' } = {}) {
+    try {
+      let query = supabase
+        .from('support_coupons')
+        .select('*, order:orders(order_number, total, status), issuedBy:profiles!support_coupons_created_by_fkey(full_name)')
+        .order('created_at', { ascending: false })
+        .limit(20)
+      if (userId) query = query.eq('user_id', userId)
+      if (orderId) query = query.eq('order_id', orderId)
+      if (ticketId) query = query.eq('ticket_id', ticketId)
+      const { data, error } = await query
+      if (error) throw error
+      return { data: data || [] }
+    } catch (error) {
+      return { data: [], error: getErrorMessage(error) }
     }
   },
 

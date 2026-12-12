@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, Image as ImageIcon, MessageSquare, Paperclip, Plus, Send, Ticket, X, XCircle } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import {
+  ArrowLeft, Image as ImageIcon, MessageSquare, Package, Paperclip, Plus, Send, Ticket, X, XCircle,
+} from 'lucide-react'
 import {
   Badge, Button, Card, ConfirmDialog, EmptyState, Field, Input, Modal, PageHeader,
   Select, Skeleton, StatusBadge, Textarea,
@@ -7,8 +10,8 @@ import {
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../context/ToastContext'
 import { shopService } from '../../services/shopService'
-import { cn, initials, timeAgo } from '../../utils/format'
-import { TICKET_CATEGORIES, TICKET_STATUS_MAP } from '../../constants'
+import { cn, formatDate, formatPrice, initials, timeAgo } from '../../utils/format'
+import { ORDER_STATUS_MAP, TICKET_CATEGORIES, TICKET_STATUS_MAP } from '../../constants'
 
 const DOT_COLORS = {
   blue: 'bg-sky-500',
@@ -17,7 +20,7 @@ const DOT_COLORS = {
   gray: 'bg-ink-300',
 }
 
-const EMPTY_TICKET = { subject: '', category: '', message: '' }
+const EMPTY_TICKET = { subject: '', category: '', message: '', orderId: '' }
 
 export default function Support() {
   const { user } = useAuth()
@@ -34,6 +37,10 @@ export default function Support() {
   const [ticketForm, setTicketForm] = useState(EMPTY_TICKET)
   const [ticketErrors, setTicketErrors] = useState({})
   const [creating, setCreating] = useState(false)
+
+  // Order picker (hint view) for linking a ticket to one of my orders
+  const [myOrders, setMyOrders] = useState([])
+  const [ordersLoading, setOrdersLoading] = useState(false)
 
   const [reply, setReply] = useState('')
   const [sending, setSending] = useState(false)
@@ -102,10 +109,14 @@ export default function Support() {
     endRef.current?.scrollIntoView({ block: 'nearest' })
   }, [thread?.messages?.length, threadLoading])
 
-  const openNewModal = () => {
+  const openNewModal = async () => {
     setTicketForm(EMPTY_TICKET)
     setTicketErrors({})
     setShowNewModal(true)
+    setOrdersLoading(true)
+    const res = await shopService.listMyOrders(user.id, { perPage: 20 })
+    setMyOrders(res.items || [])
+    setOrdersLoading(false)
   }
 
   const createTicket = async (e) => {
@@ -127,6 +138,7 @@ export default function Support() {
       subject: ticketForm.subject.trim(),
       category: ticketForm.category,
       message: ticketForm.message.trim(),
+      orderId: ticketForm.orderId || null,
     })
     setCreating(false)
     if (res.error) {
@@ -240,6 +252,11 @@ export default function Support() {
                       <span className="truncate text-[11px] text-ink-400">{timeAgo(t.created_at)}</span>
                       <Badge color="gray" className="!px-2 !py-0 !text-[10px]">{t.category}</Badge>
                     </span>
+                    {t.order?.order_number && (
+                      <span className="ml-4 inline-flex w-fit items-center gap-1 rounded-full bg-customer-softer px-2 py-0.5 text-[10px] font-bold text-customer-dark">
+                        <Package className="h-3 w-3" /> {t.order.order_number}
+                      </span>
+                    )}
                   </button>
                 </li>
               )
@@ -296,6 +313,26 @@ export default function Support() {
               </Button>
             )}
           </div>
+
+          {/* Linked order hint card */}
+          {thread.order?.id && (
+            <Link
+              to={`/account/orders/${thread.order.id}`}
+              className="animate-slide-down flex items-center gap-3 border-b border-ink-100 bg-customer-softer/60 px-5 py-3 transition-colors hover:bg-customer-softer"
+            >
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-customer text-white">
+                <Package className="h-4 w-4" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-bold uppercase tracking-wide text-customer-dark">Related order</p>
+                <p className="truncate text-sm font-bold text-ink-800">
+                  {thread.order.order_number} · {formatPrice(thread.order.total)}
+                  <span className="font-normal text-ink-400"> · placed {formatDate(thread.order.created_at)}</span>
+                </p>
+              </div>
+              <StatusBadge value={thread.order.status} map={ORDER_STATUS_MAP} />
+            </Link>
+          )}
 
           {/* Messages */}
           <div className="flex-1 space-y-4 overflow-y-auto bg-ink-50/60 px-5 py-4">
@@ -426,6 +463,68 @@ export default function Support() {
                 placeholder="Select a category"
                 error={ticketErrors.category}
               />
+            </Field>
+
+            {/* Order selector — hint view of recent orders */}
+            <Field
+              label="Related order (optional)"
+              hint="Pick the order this issue is about so support can see its full details instantly."
+            >
+              {ordersLoading ? (
+                <div className="space-y-2">
+                  <Skeleton className="h-14 w-full rounded-xl" />
+                  <Skeleton className="h-14 w-full rounded-xl" />
+                </div>
+              ) : myOrders.length === 0 ? (
+                <p className="rounded-xl bg-ink-50 px-3 py-2.5 text-xs text-ink-400">
+                  You have no orders yet — skip this step.
+                </p>
+              ) : (
+                <div className="max-h-44 space-y-2 overflow-y-auto rounded-xl bg-ink-50/60 p-2">
+                  <button
+                    type="button"
+                    onClick={() => setTicketForm((f) => ({ ...f, orderId: '' }))}
+                    className={cn(
+                      'flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold transition-all',
+                      !ticketForm.orderId
+                        ? 'bg-white text-customer-dark ring-1 ring-customer'
+                        : 'text-ink-500 hover:bg-white/70'
+                    )}
+                  >
+                    <X className="h-3.5 w-3.5" /> Not about a specific order
+                  </button>
+                  {myOrders.map((o) => (
+                    <button
+                      key={o.id}
+                      type="button"
+                      onClick={() => setTicketForm((f) => ({ ...f, orderId: o.id }))}
+                      className={cn(
+                        'flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left transition-all',
+                        ticketForm.orderId === o.id
+                          ? 'bg-white ring-1 ring-customer'
+                          : 'hover:bg-white/70'
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg',
+                          ticketForm.orderId === o.id ? 'bg-customer text-white' : 'bg-ink-100 text-ink-400'
+                        )}
+                      >
+                        <Package className="h-4 w-4" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-xs font-bold text-ink-800">{o.order_number}</span>
+                        <span className="block text-[11px] text-ink-400">
+                          {formatDate(o.created_at)} · {o.items?.[0]?.count ?? 0} item(s)
+                        </span>
+                      </span>
+                      <span className="shrink-0 text-xs font-bold text-ink-800">{formatPrice(o.total)}</span>
+                      <StatusBadge value={o.status} map={ORDER_STATUS_MAP} />
+                    </button>
+                  ))}
+                </div>
+              )}
             </Field>
             <Field label="Message" required error={ticketErrors.message}>
               <Textarea

@@ -110,7 +110,7 @@ export default function CategoryPage() {
                     </p>
                   )}
                   <p className="mt-3 text-xs font-semibold text-primary-700">
-                    Free shipping over $99 · 14-day returns · Buyer protection included
+                    Free shipping over Rs 5,000 · 14-day returns · Buyer protection included
                   </p>
                 </div>
               </div>

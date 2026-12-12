@@ -134,7 +134,7 @@ export default function About() {
           <Award className="pointer-events-none absolute -right-8 -top-8 h-48 w-48 text-white/5" />
           <h2 className="font-display text-3xl font-extrabold">Ready to shop the MT Aura way?</h2>
           <p className="mx-auto mt-3 max-w-xl text-ink-300">
-            Join millions of happy customers. Free shipping over $99, buyer protection included, returns made painless.
+            Join millions of happy customers. Free shipping over Rs 5,000, buyer protection included, returns made painless.
           </p>
           <div className="mt-7 flex flex-wrap justify-center gap-3">
             <Link

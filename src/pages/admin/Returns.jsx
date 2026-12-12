@@ -282,7 +282,7 @@ export default function Returns() {
                 />
               </Field>
               <Field
-                label="Refund amount (USD)"
+                label="Refund amount (PKR)"
                 error={refundError}
                 hint="Defaults to the item line total. Only applied when approving."
               >

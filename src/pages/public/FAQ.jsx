@@ -37,7 +37,7 @@ const FAQ_SECTIONS = [
     questions: [
       {
         q: 'How much does shipping cost?',
-        a: 'Standard shipping is a flat $4.99 per order — and completely free on every order over $99. The fee (or free shipping) is calculated automatically at checkout based on your subtotal, so you always see the final number before you pay.',
+        a: 'Standard shipping is a flat Rs 250 per order — and completely free on every order over Rs 5,000. The fee (or free shipping) is calculated automatically at checkout based on your subtotal, so you always see the final number before you pay.',
       },
       {
         q: 'How long does delivery take?',

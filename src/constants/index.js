@@ -5,7 +5,7 @@
 export const STORE_NAME = 'MT Aura'
 export const STORE_TAGLINE = 'Shop Smarter, Ship Faster'
 export const SUPPORT_EMAIL = 'support@mtaura.com'
-export const SUPPORT_PHONE = '+1 (800) 555-0177'
+export const SUPPORT_PHONE = '+92 300 1234567'
 
 /** User roles */
 export const ROLES = {
@@ -178,11 +178,11 @@ export const PLATFORM_SETTING_KEYS = [
   { key: 'site_name', label: 'Store name', type: 'text', default: 'MT Aura' },
   { key: 'support_email', label: 'Support email', type: 'text', default: SUPPORT_EMAIL },
   { key: 'support_phone', label: 'Support phone', type: 'text', default: SUPPORT_PHONE },
-  { key: 'shipping_fee', label: 'Shipping fee (USD)', type: 'number', default: '4.99' },
-  { key: 'free_shipping_threshold', label: 'Free shipping over (USD)', type: 'number', default: '99' },
+  { key: 'shipping_fee', label: 'Shipping fee (PKR)', type: 'number', default: '250' },
+  { key: 'free_shipping_threshold', label: 'Free shipping over (PKR)', type: 'number', default: '5000' },
   { key: 'tax_rate', label: 'Tax rate (%)', type: 'number', default: '5' },
-  { key: 'currency', label: 'Currency code', type: 'text', default: 'USD' },
-  { key: 'announcement', label: 'Top announcement bar text', type: 'text', default: 'Free shipping on orders over $99 — MT Aura summer event is live!' },
+  { key: 'currency', label: 'Currency code', type: 'text', default: 'PKR' },
+  { key: 'announcement', label: 'Top announcement bar text', type: 'text', default: 'Free shipping on orders over Rs 5,000 — MT Aura summer event is live!' },
 ]
 
 /** Address form field options */

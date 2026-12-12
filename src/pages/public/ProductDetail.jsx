@@ -408,7 +408,7 @@ export default function ProductDetail() {
             {/* Assurance rows */}
             <div className="mt-6 grid gap-3 rounded-2xl border border-ink-100 bg-white p-4 sm:grid-cols-3">
               {[
-                { icon: Truck, title: 'Free shipping', text: 'On orders over $99' },
+                { icon: Truck, title: 'Free shipping', text: 'On orders over Rs 5,000' },
                 { icon: RotateCcw, title: '14-day returns', text: 'No-questions-asked policy' },
                 { icon: ShieldCheck, title: 'Secure payment', text: 'Card, COD & transfer' },
               ].map((item) => (
@@ -485,7 +485,7 @@ export default function ProductDetail() {
                   <ul className="mt-3 space-y-2.5 text-sm text-ink-600">
                     {[
                       'Quality-checked before it leaves the warehouse',
-                      'Free shipping on every order over $99',
+                      'Free shipping on every order over Rs 5,000',
                       '14-day hassle-free returns',
                       'Buyer protection included on this item',
                     ].map((line) => (
@@ -557,7 +557,7 @@ export default function ProductDetail() {
                   </span>
                   <h4 className="mt-3 text-sm font-bold text-ink-900">Delivery estimates</h4>
                   <p className="mt-1.5 text-sm leading-relaxed text-ink-500">
-                    Standard delivery takes 3–7 business days and costs $4.99 — free on every order over $99.
+                    Standard delivery takes 3–7 business days and costs Rs 250 — free on every order over Rs 5,000.
                     Express 1–2 day delivery is available for select regions at checkout.
                   </p>
                 </div>

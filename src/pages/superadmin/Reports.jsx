@@ -141,11 +141,11 @@ export default function Reports() {
     lines.push(`Avg order value,${Number(report.summary.avgOrderValue || 0).toFixed(2)}`)
     lines.push('')
     lines.push('Daily revenue')
-    lines.push('Date,Revenue (USD)')
+    lines.push('Date,Revenue (PKR)')
     report.daily.forEach((d) => lines.push(`${d.date},${Number(d.revenue).toFixed(2)}`))
     lines.push('')
     lines.push('Top products')
-    lines.push('Rank,Product,Units,Revenue (USD)')
+    lines.push('Rank,Product,Units,Revenue (PKR)')
     report.topProducts.forEach((p, i) =>
       lines.push(`${i + 1},"${String(p.name || '').replace(/"/g, '""')}",${p.units},${Number(p.revenue).toFixed(2)}`)
     )

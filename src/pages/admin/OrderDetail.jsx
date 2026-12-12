@@ -12,6 +12,10 @@ import {
   Mail,
   Info,
   Truck,
+  BadgeCheck,
+  ClipboardList,
+  Home,
+  Printer,
 } from 'lucide-react'
 import {
   Card,
@@ -27,6 +31,7 @@ import {
   Input,
   Button,
 } from '../../components/ui'
+import PrintReceipt from '../../components/shared/PrintReceipt'
 import { adminService } from '../../services/adminService'
 import { shopService } from '../../services/shopService'
 import { useToast } from '../../context/ToastContext'
@@ -39,6 +44,16 @@ import {
   PAYMENT_STATUS_MAP,
   PAYMENT_METHOD_MAP,
 } from '../../constants'
+
+const STEP_ICONS = {
+  pending: ClipboardList,
+  confirmed: BadgeCheck,
+  processing: Package,
+  shipped: Truck,
+  delivered: Home,
+}
+
+const REFRESH_SECONDS = 10
 
 /** Full order detail — items, customer, shipping, status timeline and payment. */
 export default function OrderDetail() {
@@ -54,9 +69,12 @@ export default function OrderDetail() {
   const [saving, setSaving] = useState(false)
   const [tracking, setTracking] = useState({ number: '', carrier: '' })
   const [savingTracking, setSavingTracking] = useState(false)
+  const [live, setLive] = useState(true)
+  const [secondsAgo, setSecondsAgo] = useState(0)
+  const [printOpen, setPrintOpen] = useState(false)
 
-  const load = useCallback(async () => {
-    setLoading(true)
+  const load = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true)
     const res = await adminService.getOrderDetail(id)
     if (res.error || !res.data) {
       setNotFound(true)
@@ -64,16 +82,33 @@ export default function OrderDetail() {
     } else {
       setOrder(res.data)
       setNotFound(false)
-      setTracking({ number: res.data.tracking_number || '', carrier: res.data.carrier || '' })
+      setTracking((t) =>
+        t.carrier === '' && t.number === ''
+          ? { number: res.data.tracking_number || '', carrier: res.data.carrier || '' }
+          : t
+      )
       const h = await shopService.getOrderHistory(res.data.id)
       setHistory(h.data || [])
+      setSecondsAgo(0)
     }
-    setLoading(false)
+    if (!silent) setLoading(false)
   }, [id])
 
   useEffect(() => {
     load()
   }, [load])
+
+  // LIVE VIEW — poll the order every REFRESH_SECONDS so admin sees customer
+  // actions (payments, coupon usage) without refreshing.
+  useEffect(() => {
+    if (!live || !id) return
+    const poll = setInterval(() => load({ silent: true }), REFRESH_SECONDS * 1000)
+    const timer = setInterval(() => setSecondsAgo((s) => s + 1), 1000)
+    return () => {
+      clearInterval(poll)
+      clearInterval(timer)
+    }
+  }, [live, id, load])
 
   const payment = Array.isArray(order?.payment) ? order.payment[0] : order?.payment
 
@@ -183,6 +218,28 @@ export default function OrderDetail() {
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <span
+              className={cn(
+                'inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-bold',
+                live ? 'bg-admin-softer text-admin-dark ring-1 ring-admin/30' : 'bg-ink-100 text-ink-500'
+              )}
+            >
+              <span className="relative flex h-2 w-2">
+                {live && <span className="animate-ping-slow absolute h-2 w-2 rounded-full bg-admin" />}
+                <span className={cn('h-2 w-2 rounded-full', live ? 'bg-admin' : 'bg-ink-400')} />
+              </span>
+              LIVE · synced {secondsAgo}s ago
+            </span>
+            <button
+              type="button"
+              onClick={() => setLive((v) => !v)}
+              className="text-xs font-semibold text-ink-400 underline-offset-2 hover:underline"
+            >
+              {live ? 'Pause' : 'Resume'}
+            </button>
+            <Button size="sm" variant="outline" onClick={() => setPrintOpen(true)}>
+              <Printer className="h-4 w-4" /> Receipt
+            </Button>
             <StatusBadge value={order.status} map={ORDER_STATUS_MAP} />
             <StatusBadge value={order.payment_status} map={PAYMENT_STATUS_MAP} />
           </div>
@@ -303,16 +360,39 @@ export default function OrderDetail() {
 
         {/* ── RIGHT column ────────────────────────────────────────── */}
         <div className="space-y-5">
-          {/* Update status */}
+          {/* Update status — animated segmented control */}
           <Card>
-            <CardHeader title="Update status" subtitle="Changing status notifies the customer" />
+            <CardHeader title="Update status" subtitle="Tap a stage — changing status notifies the customer" />
             <div className="space-y-5 p-5">
-              <Select
-                value={order.status}
-                onChange={(e) => setPendingStatus(e.target.value)}
-                options={ORDER_STATUSES}
-                aria-label="Order status"
-              />
+              <div className="relative h-2 w-full overflow-hidden rounded-full bg-ink-100">
+                <div
+                  className="animate-grow-width h-full rounded-full bg-gradient-to-r from-admin-dark via-admin to-indigo-400"
+                  style={{ '--grow-to': `${cancelled ? 0 : Math.round((flowIdx / (ORDER_FLOW.length - 1)) * 100)}%` }}
+                />
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {ORDER_STATUSES.map((s) => {
+                  const Icon = STEP_ICONS[s.value]
+                  const active = s.value === order.status
+                  return (
+                    <button
+                      key={s.value}
+                      type="button"
+                      disabled={active}
+                      onClick={() => setPendingStatus(s.value)}
+                      className={cn(
+                        'flex flex-col items-center gap-1.5 rounded-xl border px-2 py-2.5 transition-all duration-200',
+                        active
+                          ? 'animate-pulse-soft border-admin bg-admin text-white shadow-pop'
+                          : 'border-ink-200 text-ink-600 hover:-translate-y-0.5 hover:border-admin hover:bg-admin-softer hover:text-admin-dark'
+                      )}
+                    >
+                      {Icon && <Icon className="h-4 w-4" />}
+                      <span className="text-[11px] font-bold">{s.label}</span>
+                    </button>
+                  )
+                })}
+              </div>
 
               {/* Timeline */}
               {cancelled ? (
@@ -476,6 +556,15 @@ export default function OrderDetail() {
         title="Update payment status"
         confirmText="Update payment"
         message={`Mark the payment for ${order.order_number} as "${PAYMENT_STATUS_MAP[pendingPaymentStatus]?.label}"? The customer will be notified automatically.`}
+      />
+
+      {/* Printable order receipt (portal) */}
+      <PrintReceipt
+        open={printOpen}
+        type="order"
+        order={order}
+        customerName={order.customer?.full_name}
+        onClose={() => setPrintOpen(false)}
       />
     </>
   )

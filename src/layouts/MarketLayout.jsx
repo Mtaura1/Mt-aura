@@ -272,7 +272,7 @@ export default function MarketLayout() {
         <div className="container-app flex h-9 items-center justify-between text-xs">
           <p className="flex items-center gap-1.5 font-medium">
             <Truck className="h-3.5 w-3.5 text-primary-400" />
-            Free shipping on orders over <span className="font-bold text-primary-400">$99</span>
+            Free shipping on orders over <span className="font-bold text-primary-400">Rs 5,000</span>
           </p>
           <div className="hidden items-center gap-4 sm:flex">
             <Link to="/faq" className="transition-colors hover:text-primary-400">Help Center</Link>
@@ -402,7 +402,7 @@ export default function MarketLayout() {
       <section className="border-t border-ink-100 bg-white">
         <div className="container-app grid grid-cols-2 gap-6 py-8 md:grid-cols-4">
           {[
-            { icon: Truck, title: 'Fast delivery', text: 'Free shipping over $99' },
+            { icon: Truck, title: 'Fast delivery', text: 'Free shipping over Rs 5,000' },
             { icon: CreditCard, title: 'Secure payment', text: 'Protected checkout' },
             { icon: RotateCcw, title: 'Easy returns', text: '14-day return policy' },
             { icon: Headphones, title: '24/7 support', text: 'We reply within hours' },

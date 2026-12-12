@@ -86,7 +86,7 @@ function DefaultHero() {
           Deals worth obsessing over
         </h1>
         <p className="max-w-md text-sm leading-relaxed text-primary-100 sm:text-lg">
-          Thousands of curated products at honest prices — with free shipping on orders over $99 and buyer
+          Thousands of curated products at honest prices — with free shipping on orders over Rs 5,000 and buyer
           protection on every single order.
         </p>
         <div className="mt-1 flex flex-wrap gap-3">
@@ -454,7 +454,7 @@ export default function Home() {
                 </h3>
                 <p className="mt-2 text-sm leading-relaxed text-ink-300">
                   Damaged delivery? Item not as described? We refund or replace it — fast, human and hassle-free.
-                  Combined with free shipping over $99 and 14-day returns, shopping here is simply risk-free.
+                  Combined with free shipping over Rs 5,000 and 14-day returns, shopping here is simply risk-free.
                 </p>
                 <Link
                   to="/faq"
