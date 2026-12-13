@@ -259,20 +259,22 @@ export default function ProductDetail() {
   const defaultShipFee = Number(siteSettings.shipping_fee) || 0
   const freeThreshold = Number(siteSettings.free_shipping_threshold) || 0
 
-  // Estimated arrival window — computed only when the admin set day(s)
-  const arrivalRange = useMemo(() => {
-    const min = product?.delivery_days_min != null ? Number(product.delivery_days_min) : null
-    const max = product?.delivery_days_max != null ? Number(product.delivery_days_max) : null
-    if (min == null && max == null) return null
-    const lo = min ?? max
-    const hi = max ?? lo
+  // Estimated arrival window — computed only when the admin set day(s).
+  // Plain computation (NOT a hook): this runs after the loading/notFound early
+  // returns, and a hook here would break hook order (React error #310).
+  const arrivalMin = product?.delivery_days_min != null ? Number(product.delivery_days_min) : null
+  const arrivalMax = product?.delivery_days_max != null ? Number(product.delivery_days_max) : null
+  let arrivalRange = null
+  if (arrivalMin != null || arrivalMax != null) {
+    const lo = arrivalMin ?? arrivalMax
+    const hi = arrivalMax ?? lo
     const fmt = (d) => d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
     const from = new Date()
     from.setDate(from.getDate() + lo)
     const to = new Date()
     to.setDate(to.getDate() + hi)
-    return lo === hi ? fmt(from) : `${fmt(from)} – ${fmt(to)}`
-  }, [product?.delivery_days_min, product?.delivery_days_max])
+    arrivalRange = lo === hi ? fmt(from) : `${fmt(from)} – ${fmt(to)}`
+  }
   const timeNote = String(product.delivery_time_note || '').trim()
   const guaranteeNote = String(product.guarantee_note || '').trim()
 
