@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   BadgeCheck, CheckCircle2, ChevronRight, Heart, MessageSquare, Minus, PackageOpen, Plus,
