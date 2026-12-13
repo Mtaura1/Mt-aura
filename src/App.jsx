@@ -27,6 +27,7 @@ import Register from './pages/public/Register'
 import ForgotPassword from './pages/public/ForgotPassword'
 import Terms from './pages/public/Terms'
 import Privacy from './pages/public/Privacy'
+import TrackOrder from './pages/public/TrackOrder'
 import NotFound from './pages/public/NotFound'
 
 import CustomerDashboard from './pages/customer/Dashboard'
@@ -112,14 +113,10 @@ export default function App() {
                   <Route path="/faq" element={<FAQ />} />
                   <Route path="/terms" element={<Terms />} />
                   <Route path="/privacy" element={<Privacy />} />
-                  <Route
-                    path="/cart"
-                    element={
-                      <ProtectedRoute>
-                        <Cart />
-                      </ProtectedRoute>
-                    }
-                  />
+                  {/* Guest checkout — placing an order does not require an account */}
+                  <Route path="/cart" element={<Cart />} />
+                  {/* Public order tracking (order number + phone) */}
+                  <Route path="/track" element={<TrackOrder />} />
                 </Route>
 
                 {/* ── Auth pages ────────────────────────────────────── */}

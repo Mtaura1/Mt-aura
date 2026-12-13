@@ -262,7 +262,12 @@ export const shopService = {
       }
 
       const total = Math.max(0, Number((subtotal + shippingFee + tax - discount).toFixed(2)))
-      const isCard = paymentMethod === 'card'
+      // Card payments were removed — checkout only offers COD and bank transfer.
+      if (paymentMethod !== 'cash_on_delivery' && paymentMethod !== 'bank_transfer') {
+        return {
+          error: 'This payment method is no longer available. Please choose Cash on Delivery or Bank Transfer.',
+        }
+      }
 
       const { data: order, error: oErr } = await supabase
         .from('orders')
@@ -270,7 +275,7 @@ export const shopService = {
           order_number: generateOrderNumber(),
           customer_id: userId,
           status: 'pending',
-          payment_status: isCard ? 'paid' : 'pending',
+          payment_status: 'pending',
           payment_method: paymentMethod,
           subtotal,
           shipping_fee: shippingFee,
@@ -301,8 +306,8 @@ export const shopService = {
         order_id: order.id,
         amount: total,
         method: paymentMethod,
-        status: isCard ? 'paid' : 'pending',
-        transaction_ref: isCard ? `MOCK-${generateOrderNumber()}` : null,
+        status: 'pending',
+        transaction_ref: null,
       })
       if (payErr) console.warn('payment row failed:', payErr.message)
 
@@ -713,5 +718,96 @@ export const shopService = {
       .update({ status: 'closed' })
       .eq('id', ticketId)
     return error ? { error: getErrorMessage(error) } : {}
+  },
+
+  // ── Guest checkout (no account required) ──────────────────────────────────
+  /**
+   * Place an order without signing in. The database RPC re-prices every line,
+   * re-checks stock and inserts order + items + payment atomically, so the
+   * client cannot fake totals. Only COD and bank transfer are offered.
+   */
+  async createGuestOrder({ address, items, paymentMethod = 'cash_on_delivery', notes = '' }) {
+    try {
+      if (!Array.isArray(items) || items.length === 0) return { error: 'Your cart is empty.' }
+      const { data, error } = await supabase.rpc('place_guest_order', {
+        p_address: {
+          full_name: address.full_name,
+          phone: address.phone,
+          line1: address.line1,
+          line2: address.line2 || '',
+          city: address.city,
+          state: address.state || '',
+          postal_code: address.postal_code,
+          country: address.country,
+        },
+        p_items: items.map((i) => ({
+          product_id: i.product_id,
+          variant_id: i.variant_id || null,
+          quantity: Math.max(1, Math.floor(i.quantity || 1)),
+        })),
+        p_payment_method: paymentMethod,
+        p_notes: notes || '',
+      })
+      if (error) throw error
+      return { data }
+    } catch (error) {
+      return { error: getErrorMessage(error) }
+    }
+  },
+
+  /**
+   * Upload a bank-transfer screenshot into the private "payment-proofs"
+   * bucket. Works for guests (anon) and signed-in customers alike.
+   * Returns the storage path to submit with the proof.
+   */
+  async uploadPaymentProof(file, orderNumber) {
+    try {
+      if (!file) return { error: 'Choose a screenshot to upload first.' }
+      if (!file.type.startsWith('image/')) return { error: `"${file.name}" is not an image file.` }
+      if (file.size > 5 * 1024 * 1024) return { error: 'Screenshots must be 5 MB or smaller.' }
+      const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg'
+      const path = `proofs/${(orderNumber || 'order').replace(/[^A-Za-z0-9_-]/g, '')}/${Date.now()}-${Math.random()
+        .toString(36)
+        .slice(2, 8)}.${ext}`
+      const { error: upErr } = await supabase.storage
+        .from('payment-proofs')
+        .upload(path, file, { cacheControl: '3600', upsert: false })
+      if (upErr) throw upErr
+      return { data: path }
+    } catch (error) {
+      return { error: getErrorMessage(error) }
+    }
+  },
+
+  /** Submit the bank-transfer evidence (screenshot + date/time + txn id). */
+  async submitPaymentProof({ orderNumber, phone, paymentDate = '', transactionId = '', screenshotPath = '', notes = '' }) {
+    try {
+      const { data, error } = await supabase.rpc('submit_payment_proof', {
+        p_order_number: orderNumber,
+        p_phone: phone,
+        p_payment_date: paymentDate,
+        p_transaction_id: transactionId,
+        p_screenshot_path: screenshotPath,
+        p_notes: notes,
+      })
+      if (error) throw error
+      return { data }
+    } catch (error) {
+      return { error: getErrorMessage(error) }
+    }
+  },
+
+  /** Track an order publicly with order number + phone (guest friendly). */
+  async trackGuestOrder(orderNumber, phone) {
+    try {
+      const { data, error } = await supabase.rpc('track_guest_order', {
+        p_order_number: orderNumber,
+        p_phone: phone,
+      })
+      if (error) throw error
+      return { data }
+    } catch (error) {
+      return { error: getErrorMessage(error) }
+    }
   },
 }

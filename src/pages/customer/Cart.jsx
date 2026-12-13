@@ -1,18 +1,20 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
-  Banknote, CheckCircle2, CreditCard, ImageOff, Landmark, MapPin, Minus, Plus,
+  Banknote, CheckCircle2, Copy, ImageOff, Landmark, MapPin, Minus, Plus,
   ShieldCheck, ShoppingCart, Tag, Trash2, X,
 } from 'lucide-react'
 import {
   Badge, Button, Card, CardHeader, Checkbox, ConfirmDialog, EmptyState, Field,
-  Input, LinkButton, Modal, PageHeader, Select, Skeleton,
+  Input, LinkButton, Modal, PageHeader, Select, Skeleton, Textarea,
 } from '../../components/ui'
 import { useAuth } from '../../context/AuthContext'
 import { useCart } from '../../context/CartContext'
 import { useToast } from '../../context/ToastContext'
 import { shopService } from '../../services/shopService'
 import { marketService } from '../../services/marketService'
+import { WhatsAppButton } from '../../components/shared/WhatsAppButton'
+import PaymentProofForm from '../../components/shared/PaymentProofForm'
 import { cn, formatPrice, formatVariantLabel } from '../../utils/format'
 import { isPhone, isRequired, validateForm } from '../../utils/validate'
 import { COUNTRIES, PAYMENT_METHOD_MAP } from '../../constants'
@@ -27,15 +29,8 @@ const PAYMENT_OPTIONS = [
   {
     value: 'bank_transfer',
     label: 'Bank Transfer',
-    desc: 'We confirm receipt of your transfer before shipping.',
+    desc: 'Transfer to our account, then upload the payment screenshot. We confirm before shipping.',
     icon: Landmark,
-  },
-  {
-    value: 'card',
-    label: 'Credit / Debit Card',
-    desc: 'Instant confirmation — Visa, Mastercard & more.',
-    icon: CreditCard,
-    note: 'Test mode — card payments are instantly marked as paid.',
   },
 ]
 
@@ -47,8 +42,15 @@ const EMPTY_ADDRESS = {
   city: '',
   state: '',
   postal_code: '',
-  country: 'United States',
+  country: 'Pakistan',
   is_default: false,
+}
+
+/** Guest checkout uses the same required fields, inline — no saved addresses. */
+const GUEST_ADDRESS = {
+  ...EMPTY_ADDRESS,
+  is_default: undefined,
+  notes: '',
 }
 
 const ADDRESS_RULES = {
@@ -68,13 +70,31 @@ const addressOneLine = (a) =>
 export default function Cart() {
   const { user } = useAuth()
   const cart = useCart()
-  const { items, count, subtotal, loading: cartLoading, updateQuantity, removeItem, clearCart } = cart
+  const { items, isGuest, count, subtotal, loading: cartLoading, updateQuantity, removeItem, clearCart } = cart
   const toast = useToast()
   const navigate = useNavigate()
 
-  const [settings, setSettings] = useState({ shipping_fee: 4.99, free_shipping_threshold: 99, tax_rate: 5 })
+  const [settings, setSettings] = useState({
+    shipping_fee: 4.99,
+    free_shipping_threshold: 99,
+    tax_rate: 5,
+    whatsapp_number: '',
+    bank_transfer_bank_name: '',
+    bank_transfer_account_name: '',
+    bank_transfer_account_number: '',
+    bank_transfer_iban: '',
+    bank_transfer_instructions: '',
+  })
+  const bank = {
+    bankName: settings.bank_transfer_bank_name,
+    accountName: settings.bank_transfer_account_name,
+    accountNumber: settings.bank_transfer_account_number,
+    iban: settings.bank_transfer_iban,
+    instructions: settings.bank_transfer_instructions,
+  }
+  const whatsapp = settings.whatsapp_number
 
-  // Addresses
+  // Addresses (logged-in only)
   const [addresses, setAddresses] = useState([])
   const [addressLoading, setAddressLoading] = useState(true)
   const [selectedAddressId, setSelectedAddressId] = useState(null)
@@ -82,6 +102,10 @@ export default function Cart() {
   const [addrForm, setAddrForm] = useState(EMPTY_ADDRESS)
   const [addrErrors, setAddrErrors] = useState({})
   const [savingAddr, setSavingAddr] = useState(false)
+
+  // Guest delivery details (inline form)
+  const [guestAddr, setGuestAddr] = useState(GUEST_ADDRESS)
+  const [guestErrors, setGuestErrors] = useState({})
 
   // Payment + promo
   const [paymentMethod, setPaymentMethod] = useState('cash_on_delivery')
@@ -92,6 +116,7 @@ export default function Cart() {
   // Checkout
   const [placing, setPlacing] = useState(false)
   const [placedOrder, setPlacedOrder] = useState(null)
+  const [placedPhone, setPlacedPhone] = useState('')
   const [removeTarget, setRemoveTarget] = useState(null)
   const [removing, setRemoving] = useState(false)
 
@@ -104,7 +129,10 @@ export default function Cart() {
   }, [])
 
   useEffect(() => {
-    if (!user?.id) return
+    if (!user?.id) {
+      setAddressLoading(false)
+      return
+    }
     let mounted = true
     setAddressLoading(true)
     shopService.listAddresses(user.id).then((res) => {
@@ -224,6 +252,34 @@ export default function Cart() {
   }
 
   const placeOrder = async () => {
+    if (isGuest) {
+      // GUEST CHECKOUT — validate the inline delivery details, then call the
+      // place_guest_order RPC (prices + stock are re-checked server side).
+      const errors = validateForm(guestAddr, ADDRESS_RULES)
+      setGuestErrors(errors)
+      if (Object.keys(errors).length > 0) {
+        toast.warning('Please complete the highlighted delivery details.')
+        return
+      }
+      setPlacing(true)
+      const res = await shopService.createGuestOrder({
+        address: guestAddr,
+        items,
+        paymentMethod,
+        notes: guestAddr.notes,
+      })
+      setPlacing(false)
+      if (res.error) {
+        toast.error(res.error)
+        return
+      }
+      toast.success('Order placed!')
+      setPlacedPhone(guestAddr.phone)
+      setPlacedOrder(res.data)
+      await clearCart()
+      return
+    }
+
     if (!selectedAddress) {
       toast.warning('Please select a delivery address first.')
       return
@@ -246,17 +302,19 @@ export default function Cart() {
       return
     }
     toast.success('Order placed!')
+    setPlacedPhone(selectedAddress.phone)
     setPlacedOrder(res.data)
     await clearCart()
   }
 
   /* ── Success screen (modal only) ─────────────────────────────────────── */
   if (placedOrder) {
+    const isBank = placedOrder.payment_method === 'bank_transfer'
     return (
       <div className="container-app px-4 py-8 sm:px-6 lg:px-8">
-        <Modal open onClose={() => navigate('/account/orders')} title="Order confirmed">
+        <Modal open onClose={() => navigate('/products')} title="Order confirmed" size="md">
           <div className="flex flex-col items-center py-2 text-center">
-            <span className="flex h-16 w-16 items-center justify-center rounded-full bg-customer-softer ring-4 ring-customer-light">
+            <span className="flex h-16 w-16 items-center justify-center rounded-full bg-customer-softer ring-4 ring-customer-light animate-pop-in">
               <CheckCircle2 className="h-8 w-8 text-customer-dark" />
             </span>
             <h3 className="mt-4 font-display text-xl font-extrabold text-ink-900">Thank you for your order!</h3>
@@ -279,16 +337,54 @@ export default function Cart() {
               </p>
             </div>
             <p className="mt-3 text-xs text-ink-400">
-              Track it anytime under My Orders — we also sent you a notification.
+              {isGuest
+                ? 'Save your order number — track it any time with your phone number.'
+                : 'Track it anytime under My Orders — we also sent you a notification.'}
             </p>
+
+            {/* Bank transfer — submit the proof right here */}
+            {isBank && (
+              <div className="mt-4 w-full text-left">
+                <PaymentProofForm
+                  orderNumber={placedOrder.order_number}
+                  defaultPhone={placedPhone}
+                  className="animate-slide-up"
+                />
+              </div>
+            )}
+
+            {/* WhatsApp contact for questions */}
+            {whatsapp && (
+              <div className="mt-4 w-full">
+                <p className="mb-2 text-xs font-semibold text-ink-500">
+                  Questions about your order? Message us — we reply fast.
+                </p>
+                <WhatsAppButton
+                  number={whatsapp}
+                  message={`Hello MT Aura! I have a question about my order ${placedOrder.order_number}.`}
+                  className="w-full"
+                />
+              </div>
+            )}
+
             <div className="mt-5 flex w-full flex-col gap-2 sm:flex-row">
-              <Button
-                fullWidth
-                className="!bg-customer hover:!bg-customer-dark active:!bg-customer-darker focus-visible:!ring-customer/40"
-                onClick={() => navigate('/account/orders')}
-              >
-                View my orders
-              </Button>
+              {isGuest ? (
+                <Button
+                  fullWidth
+                  className="!bg-customer hover:!bg-customer-dark active:!bg-customer-darker focus-visible:!ring-customer/40"
+                  onClick={() => navigate('/track')}
+                >
+                  Track my order
+                </Button>
+              ) : (
+                <Button
+                  fullWidth
+                  className="!bg-customer hover:!bg-customer-dark active:!bg-customer-darker focus-visible:!ring-customer/40"
+                  onClick={() => navigate('/account/orders')}
+                >
+                  View my orders
+                </Button>
+              )}
               <Button fullWidth variant="outline" onClick={() => navigate('/products')}>
                 Continue shopping
               </Button>
@@ -514,18 +610,84 @@ export default function Cart() {
                 </div>
               </div>
 
-              {/* Step 1 — delivery address */}
-              <div className="border-t border-ink-100 pt-4">
+              {/* Step 1 — delivery details (guest form or saved addresses) */}
+              <div className="border-t border-ink-100 pt-4 animate-slide-up">
                 <div className="mb-3 flex items-center justify-between">
                   <p className="flex items-center gap-2 text-sm font-bold text-ink-900">
                     <span className="flex h-5 w-5 items-center justify-center rounded-full bg-customer text-[11px] font-bold text-white">1</span>
-                    Delivery address
+                    {isGuest ? 'Delivery details' : 'Delivery address'}
                   </p>
-                  <Button size="xs" variant="outline" onClick={openAddressModal}>
-                    <Plus className="h-3.5 w-3.5" /> New address
-                  </Button>
+                  {!isGuest && (
+                    <Button size="xs" variant="outline" onClick={openAddressModal}>
+                      <Plus className="h-3.5 w-3.5" /> New address
+                    </Button>
+                  )}
                 </div>
-                {addressLoading ? (
+
+                {isGuest ? (
+                  <div className="space-y-3 rounded-xl border border-ink-100 bg-ink-50/60 p-3.5">
+                    <p className="text-xs leading-relaxed text-ink-500">
+                      Order without an account — just tell us where to deliver. We'll contact you on this number.
+                    </p>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <Field label="Full name" required error={guestErrors.full_name}>
+                        <Input
+                          value={guestAddr.full_name}
+                          onChange={(e) => setGuestAddr((f) => ({ ...f, full_name: e.target.value }))}
+                          placeholder="Jane Cooper"
+                        />
+                      </Field>
+                      <Field label="Phone / WhatsApp" required error={guestErrors.phone}>
+                        <Input
+                          type="tel"
+                          value={guestAddr.phone}
+                          onChange={(e) => setGuestAddr((f) => ({ ...f, phone: e.target.value }))}
+                          placeholder="+92 300 1234567"
+                        />
+                      </Field>
+                      <Field label="Address" required error={guestErrors.line1} className="sm:col-span-2">
+                        <Input
+                          value={guestAddr.line1}
+                          onChange={(e) => setGuestAddr((f) => ({ ...f, line1: e.target.value }))}
+                          placeholder="Street address, apartment, landmark…"
+                        />
+                      </Field>
+                      <Field label="City" required error={guestErrors.city}>
+                        <Input
+                          value={guestAddr.city}
+                          onChange={(e) => setGuestAddr((f) => ({ ...f, city: e.target.value }))}
+                        />
+                      </Field>
+                      <Field label="State / Province">
+                        <Input
+                          value={guestAddr.state}
+                          onChange={(e) => setGuestAddr((f) => ({ ...f, state: e.target.value }))}
+                        />
+                      </Field>
+                      <Field label="Postal code" required error={guestErrors.postal_code}>
+                        <Input
+                          value={guestAddr.postal_code}
+                          onChange={(e) => setGuestAddr((f) => ({ ...f, postal_code: e.target.value }))}
+                        />
+                      </Field>
+                      <Field label="Country" required error={guestErrors.country}>
+                        <Select
+                          value={guestAddr.country}
+                          onChange={(e) => setGuestAddr((f) => ({ ...f, country: e.target.value }))}
+                          options={COUNTRIES.map((c) => ({ value: c, label: c }))}
+                        />
+                      </Field>
+                      <Field label="Delivery note (optional)" className="sm:col-span-2">
+                        <Textarea
+                          rows={2}
+                          value={guestAddr.notes}
+                          onChange={(e) => setGuestAddr((f) => ({ ...f, notes: e.target.value }))}
+                          placeholder="e.g. Call before delivery, leave at reception…"
+                        />
+                      </Field>
+                    </div>
+                  </div>
+                ) : addressLoading ? (
                   <div className="space-y-2">
                     <Skeleton className="h-16 w-full rounded-xl" />
                     <Skeleton className="h-16 w-full rounded-xl" />
@@ -606,6 +768,50 @@ export default function Cart() {
                       </div>
                     </label>
                   ))}
+
+                  {/* Bank transfer — account details (edited by the Super Admin) */}
+                  {paymentMethod === 'bank_transfer' && (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 animate-slide-up">
+                      <p className="text-[11px] font-bold uppercase tracking-wide text-amber-700">Transfer to</p>
+                      {bank.bankName && <p className="mt-1 text-sm font-bold text-ink-900">{bank.bankName}</p>}
+                      {bank.accountName && <p className="text-sm text-ink-700">Account title: {bank.accountName}</p>}
+                      {bank.accountNumber && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(bank.accountNumber)
+                            toast.success('Account number copied')
+                          }}
+                          className="mt-1.5 flex w-full items-center justify-between gap-2 rounded-lg bg-white px-3 py-2 text-left transition hover:bg-amber-100"
+                        >
+                          <span className="font-mono text-sm font-bold text-ink-900">A/C {bank.accountNumber}</span>
+                          <Copy className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                        </button>
+                      )}
+                      {bank.iban && <p className="mt-1 font-mono text-xs text-ink-600">IBAN: {bank.iban}</p>}
+                      {bank.instructions && (
+                        <p className="mt-2 text-xs leading-relaxed text-ink-600">{bank.instructions}</p>
+                      )}
+                      <p className="mt-2 rounded-lg bg-white/80 px-2.5 py-1.5 text-[11px] font-semibold text-amber-800">
+                        After paying, submit the screenshot, payment date/time and transaction ID — the form appears
+                        right after you place the order.
+                      </p>
+                    </div>
+                  )}
+
+                  {/* WhatsApp help */}
+                  {whatsapp && (
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5">
+                      <p className="text-xs font-semibold text-emerald-800">
+                        Need help with payment or delivery? Message us on WhatsApp.
+                      </p>
+                      <WhatsAppButton
+                        number={whatsapp}
+                        message="Hello MT Aura! I have a question about checkout."
+                        className="mt-2 w-full"
+                      />
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -615,15 +821,18 @@ export default function Cart() {
                   size="lg"
                   fullWidth
                   loading={placing}
-                  disabled={!selectedAddress}
+                  disabled={!isGuest && !selectedAddress}
                   onClick={placeOrder}
                   className="!bg-customer hover:!bg-customer-dark active:!bg-customer-darker focus-visible:!ring-customer/40"
                 >
                   <ShieldCheck className="h-5 w-5" />
-                  Place order · {formatPrice(total)}
+                  {isGuest ? 'Place order without account · ' : 'Place order · '}
+                  {formatPrice(total)}
                 </Button>
                 <p className="mt-2 text-center text-xs text-ink-400">
-                  Buyer protection included on every order.
+                  {isGuest
+                    ? 'No account needed — COD or bank transfer. We contact you on WhatsApp if needed.'
+                    : 'Buyer protection included on every order.'}
                 </p>
               </div>
             </div>

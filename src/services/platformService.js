@@ -299,6 +299,51 @@ export const platformService = {
     }
   },
 
+  /** Bank-transfer proofs uploaded by buyers, newest first. */
+  async listPaymentProofs(status = '') {
+    try {
+      let query = supabase
+        .from('payment_proofs')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(50)
+      if (status) query = query.eq('status', status)
+      const { data, error } = await query
+      if (error) throw error
+      return { data: data || [] }
+    } catch (error) {
+      return { data: [], error: getErrorMessage(error) }
+    }
+  },
+
+  /**
+   * Verify or reject a buyer's payment proof. The database RPC marks the
+   * payment + order paid when verified and stamps the reviewer.
+   */
+  async reviewPaymentProof(proofId, decision) {
+    try {
+      const { data, error } = await supabase.rpc('review_payment_proof', {
+        p_proof_id: proofId,
+        p_decision: decision,
+      })
+      if (error) throw error
+      return { data }
+    } catch (error) {
+      return { error: getErrorMessage(error) }
+    }
+  },
+
+  /** Short-lived staff-only link for a private payment screenshot. */
+  async getProofScreenshotUrl(path) {
+    if (!path) return null
+    try {
+      const { data } = await supabase.storage.from('payment-proofs').createSignedUrl(path, 600)
+      return data?.signedUrl || null
+    } catch {
+      return null
+    }
+  },
+
   // ── Refunds ─────────────────────────────────────────────────────────────
   async listRefunds({ page = 1, perPage = 12, status = '' } = {}) {
     try {

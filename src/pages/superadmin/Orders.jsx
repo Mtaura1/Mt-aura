@@ -185,8 +185,12 @@ export default function Orders() {
       label: 'Customer',
       render: (o) => (
         <div className="min-w-0">
-          <p className="truncate text-sm font-semibold text-ink-800">{o.customer?.full_name || '—'}</p>
-          <p className="truncate text-xs text-ink-400">{o.customer?.email || ''}</p>
+          <p className="truncate text-sm font-semibold text-ink-800">
+            {o.customer?.full_name || (o.placed_via === 'guest' ? 'Guest order' : '—')}
+          </p>
+          <p className="truncate text-xs text-ink-400">
+            {o.customer?.email || o.guest_phone || o.shipping_address?.phone || ''}
+          </p>
         </div>
       ),
     },

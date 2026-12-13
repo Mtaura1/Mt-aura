@@ -4,10 +4,69 @@ import { shopService } from '../services/shopService'
 
 const CartContext = createContext(null)
 
+/** localStorage key holding the guest cart while nobody is signed in. */
+const GUEST_CART_KEY = 'mt_aura_guest_cart'
+
+function readGuestCart() {
+  try {
+    const raw = window.localStorage.getItem(GUEST_CART_KEY)
+    const parsed = raw ? JSON.parse(raw) : []
+    return Array.isArray(parsed) ? parsed.filter((i) => i && i.product) : []
+  } catch {
+    return []
+  }
+}
+
+function persistGuestCart(items) {
+  try {
+    window.localStorage.setItem(GUEST_CART_KEY, JSON.stringify(items))
+  } catch {
+    /* storage full / private mode — the cart just won't survive a reload */
+  }
+}
+
+/** A guest cart line keeps a snapshot of the product + variant it bought. */
+function guestLine(product, quantity, variant) {
+  return {
+    id: `g-${Math.random().toString(36).slice(2, 10)}`,
+    product_id: product?.id,
+    variant_id: variant?.id || null,
+    quantity,
+    guest: true,
+    product: {
+      id: product?.id,
+      name: product?.name,
+      slug: product?.slug,
+      price: Number(product?.price) || 0,
+      stock: product?.stock ?? null,
+      images: Array.isArray(product?.images) ? product.images : [],
+    },
+    variant: variant
+      ? {
+          id: variant.id,
+          color: variant.color || '',
+          size: variant.size || '',
+          material: variant.material || '',
+          price_delta: Number(variant.price_delta) || 0,
+          stock: variant.stock ?? null,
+          image_url: variant.image_url || '',
+        }
+      : null,
+  }
+}
+
 export function CartProvider({ children }) {
   const { user, isCustomer } = useAuth()
+  const [guestItems, setGuestItems] = useState(readGuestCart)
   const [items, setItems] = useState([])
   const [loading, setLoading] = useState(false)
+
+  const isGuest = !user
+
+  // Keep the guest cart persisted whenever it changes
+  useEffect(() => {
+    if (isGuest) persistGuestCart(guestItems)
+  }, [guestItems, isGuest])
 
   const refreshCart = useCallback(async () => {
     if (!user) {
@@ -26,9 +85,27 @@ export function CartProvider({ children }) {
 
   const addToCart = useCallback(
     async (product, quantity = 1, variant = null) => {
-      if (!user) return { ok: false, error: 'Please sign in to start shopping.' }
       const availableStock = variant?.stock ?? product?.stock
-      if (availableStock <= 0) return { ok: false, error: 'This item is out of stock.' }
+      if (typeof availableStock === 'number' && availableStock <= 0) {
+        return { ok: false, error: 'This item is out of stock.' }
+      }
+      if (!user) {
+        // GUEST MODE — snapshot into localStorage, no account needed.
+        setGuestItems((prev) => {
+          const match = prev.find(
+            (i) => i.product_id === product.id && (i.variant_id || null) === (variant?.id || null)
+          )
+          if (match) {
+            return prev.map((i) =>
+              i.id === match.id
+                ? { ...i, quantity: Math.min(i.quantity + quantity, availableStock ?? i.quantity + quantity) }
+                : i
+            )
+          }
+          return [...prev, guestLine(product, quantity, variant)]
+        })
+        return { ok: true }
+      }
       const result = await shopService.addToCart(user.id, product.id, quantity, variant?.id || null)
       if (result.error) return { ok: false, error: result.error }
       await refreshCart()
@@ -40,6 +117,16 @@ export function CartProvider({ children }) {
   const updateQuantity = useCallback(
     async (itemId, quantity) => {
       if (quantity <= 0) return removeItem(itemId)
+      if (!user) {
+        setGuestItems((prev) =>
+          prev.map((i) => {
+            if (i.id !== itemId) return i
+            const max = i.variant?.stock ?? i.product?.stock
+            return { ...i, quantity: typeof max === 'number' ? Math.min(quantity, Math.max(max, 1)) : quantity }
+          })
+        )
+        return
+      }
       setItems((prev) => prev.map((i) => (i.id === itemId ? { ...i, quantity } : i)))
       await shopService.updateCartItem(itemId, quantity)
       await refreshCart()
@@ -49,33 +136,53 @@ export function CartProvider({ children }) {
 
   const removeItem = useCallback(
     async (itemId) => {
+      if (!user) {
+        setGuestItems((prev) => prev.filter((i) => i.id !== itemId))
+        return
+      }
       setItems((prev) => prev.filter((i) => i.id !== itemId))
       await shopService.removeCartItem(itemId)
       await refreshCart()
     },
-    [refreshCart]
+    [refreshCart, user]
   )
 
   const clearCart = useCallback(async () => {
-    if (!user) return
+    if (!user) {
+      setGuestItems([])
+      persistGuestCart([])
+      return
+    }
     await shopService.clearCart(user.id)
     setItems([])
   }, [user])
 
-  const count = useMemo(() => items.reduce((sum, i) => sum + (i.quantity || 0), 0), [items])
+  const activeItems = isGuest ? guestItems : items
+  const count = useMemo(() => activeItems.reduce((sum, i) => sum + (i.quantity || 0), 0), [activeItems])
   const subtotal = useMemo(
     () =>
-      items.reduce(
+      activeItems.reduce(
         (sum, i) =>
           sum + ((Number(i.product?.price) || 0) + Number(i.variant?.price_delta || 0)) * (i.quantity || 0),
         0
       ),
-    [items]
+    [activeItems]
   )
 
   const value = useMemo(
-    () => ({ items, loading, count, subtotal, addToCart, updateQuantity, removeItem, clearCart, refreshCart }),
-    [items, loading, count, subtotal, addToCart, updateQuantity, removeItem, clearCart, refreshCart]
+    () => ({
+      items: activeItems,
+      isGuest,
+      loading,
+      count,
+      subtotal,
+      addToCart,
+      updateQuantity,
+      removeItem,
+      clearCart,
+      refreshCart,
+    }),
+    [activeItems, isGuest, loading, count, subtotal, addToCart, updateQuantity, removeItem, clearCart, refreshCart]
   )
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>

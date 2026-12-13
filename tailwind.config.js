@@ -98,6 +98,22 @@ export default {
           '70%': { transform: 'scale(1.06)' },
           '100%': { opacity: '1', transform: 'scale(1)' },
         },
+        'slide-in-left': {
+          '0%': { opacity: '0', transform: 'translateX(-100%)' },
+          '100%': { opacity: '1', transform: 'translateX(0)' },
+        },
+        'slide-in-right': {
+          '0%': { opacity: '0', transform: 'translateX(100%)' },
+          '100%': { opacity: '1', transform: 'translateX(0)' },
+        },
+        'slide-in-bottom': {
+          '0%': { opacity: '0', transform: 'translateY(100%)' },
+          '100%': { opacity: '1', transform: 'translateY(0)' },
+        },
+        'page-in': {
+          '0%': { opacity: '0', transform: 'translateY(16px)' },
+          '100%': { opacity: '1', transform: 'translateY(0)' },
+        },
       },
       animation: {
         'fade-in': 'fade-in .35s ease-out both',
@@ -109,6 +125,10 @@ export default {
         'grow-width': 'grow-width 1.2s cubic-bezier(.22,1,.36,1) both',
         float: 'float 3s ease-in-out infinite',
         'pop-in': 'pop-in .5s cubic-bezier(.16,1,.3,1) both',
+        'slide-in-left': 'slide-in-left .4s cubic-bezier(.16,1,.3,1) both',
+        'slide-in-right': 'slide-in-right .4s cubic-bezier(.16,1,.3,1) both',
+        'slide-in-bottom': 'slide-in-bottom .45s cubic-bezier(.16,1,.3,1) both',
+        'page-in': 'page-in .45s cubic-bezier(.16,1,.3,1) both',
       },
     },
   },

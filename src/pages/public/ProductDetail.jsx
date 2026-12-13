@@ -165,6 +165,21 @@ export default function ProductDetail() {
     [variantOptions, sel, matchesSel]
   )
 
+  // Gallery: the selected variant's photo (e.g. the picked color) leads, then
+  // the product images — so picking a color swaps the picture immediately.
+  const displayImages = useMemo(() => {
+    const base = Array.isArray(product?.images) ? product.images.filter(Boolean) : []
+    const variantImg = resolvedVariant?.image_url
+    if (variantImg && base[0] !== variantImg) return [variantImg, ...base]
+    return base
+  }, [product?.images, resolvedVariant?.image_url])
+
+  // Jump back to the first (variant) image whenever the selection changes
+  useEffect(() => {
+    setActiveImg(0)
+    setMainImgFailed(false)
+  }, [displayImages])
+
   const pickVariantAttr = (group, value) => {
     setSel((prev) => {
       const next = { ...prev, [group]: value }
@@ -204,7 +219,7 @@ export default function ProductDetail() {
     )
   }
 
-  const images = Array.isArray(product.images) && product.images.length > 0 ? product.images : []
+  const images = displayImages
   const mainSrc = !mainImgFailed && images[Math.min(activeImg, Math.max(images.length - 1, 0))]
     ? images[Math.min(activeImg, images.length - 1)]
     : FALLBACK_IMG(product.slug || product.id)
@@ -322,16 +337,22 @@ export default function ProductDetail() {
         </nav>
 
         {/* Main grid */}
-        <div className="mt-6 grid gap-10 lg:grid-cols-2">
+        <div className="mt-6 grid animate-slide-up gap-10 lg:grid-cols-2">
           {/* LEFT — gallery */}
           <div>
             <div className="relative overflow-hidden rounded-3xl bg-ink-100 shadow-soft">
               <img
+                key={mainSrc}
                 src={mainSrc}
-                alt={product.name}
+                alt={`${product.name}${resolvedVariant?.color ? ` — ${resolvedVariant.color}` : ''}`}
                 onError={() => setMainImgFailed(true)}
-                className="aspect-square w-full object-cover"
+                className="aspect-square w-full animate-fade-in object-cover"
               />
+              {resolvedVariant?.image_url && (
+                <span className="absolute right-4 top-4 rounded-lg bg-ink-900/80 px-3 py-1.5 text-[11px] font-bold text-white shadow animate-fade-in">
+                  {resolvedVariant.color ? `${resolvedVariant.color} · ` : ''}Selected color
+                </span>
+              )}
               {product.stock <= 0 && (
                 <span className="absolute left-4 top-4 rounded-lg bg-red-500 px-3 py-1.5 text-xs font-bold text-white shadow">
                   Out of stock

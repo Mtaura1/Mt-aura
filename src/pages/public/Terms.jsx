@@ -22,7 +22,7 @@ const SECTIONS = [
     title: 'Purchases, Pricing & Payment',
     paras: [
       'All prices on MT Aura are displayed in US dollars and include applicable product taxes unless stated otherwise. Promotional prices are genuine limited-time offers; compare-at prices reflect the recent selling price of the same or equivalent item. We do not inflate prices to manufacture fake discounts.',
-      'MT Aura accepts Cash on Delivery, Bank Transfer and Credit/Debit Card payments. Card orders are captured at checkout; COD and bank-transfer orders are marked paid upon courier collection or verification of the transfer. Valid promo codes are applied to your subtotal exactly once, before shipping fees are calculated.',
+      'MT Aura accepts Cash on Delivery and Bank Transfer payments. COD orders are marked paid upon courier collection; bank-transfer orders are confirmed once the buyer uploads their payment screenshot with the payment date/time or transaction ID and our team verifies the transfer. You may also order as a guest without an account — we contact you on the phone or WhatsApp number provided at checkout. Valid promo codes are applied to your subtotal exactly once, before shipping fees are calculated.',
       'An order is a binding commitment once confirmed. In the rare case of a pricing or stock error we will contact you before charging or shipping, and you may confirm, adjust or cancel the order at no cost.',
     ],
   },

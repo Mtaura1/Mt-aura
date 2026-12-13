@@ -99,15 +99,17 @@ export const PAYMENT_STATUS_MAP = Object.fromEntries(
   PAYMENT_STATUSES.map((s) => [s.value, s])
 )
 
+/** Selectable checkout payment methods — card was removed from checkout. */
 export const PAYMENT_METHODS = [
   { value: 'cash_on_delivery', label: 'Cash on Delivery' },
   { value: 'bank_transfer', label: 'Bank Transfer' },
-  { value: 'card', label: 'Credit / Debit Card' },
 ]
 
-export const PAYMENT_METHOD_MAP = Object.fromEntries(
-  PAYMENT_METHODS.map((m) => [m.value, m.label])
-)
+/** Display map — keeps the legacy 'card' value readable on old orders. */
+export const PAYMENT_METHOD_MAP = Object.fromEntries([
+  ...PAYMENT_METHODS.map((m) => [m.value, m.label]),
+  ['card', 'Card (no longer offered)'],
+])
 
 export const RETURN_STATUSES = [
   { value: 'pending', label: 'Pending review', color: 'yellow' },
@@ -178,6 +180,12 @@ export const PLATFORM_SETTING_KEYS = [
   { key: 'site_name', label: 'Store name', type: 'text', default: 'MT Aura' },
   { key: 'support_email', label: 'Support email', type: 'text', default: SUPPORT_EMAIL },
   { key: 'support_phone', label: 'Support phone', type: 'text', default: SUPPORT_PHONE },
+  { key: 'whatsapp_number', label: 'WhatsApp contact number', type: 'text', default: SUPPORT_PHONE },
+  { key: 'bank_transfer_bank_name', label: 'Bank name (bank transfer)', type: 'text', default: '' },
+  { key: 'bank_transfer_account_name', label: 'Bank account title', type: 'text', default: '' },
+  { key: 'bank_transfer_account_number', label: 'Bank account number', type: 'text', default: '' },
+  { key: 'bank_transfer_iban', label: 'Bank IBAN', type: 'text', default: '' },
+  { key: 'bank_transfer_instructions', label: 'Bank transfer instructions', type: 'text', default: '' },
   { key: 'shipping_fee', label: 'Shipping fee (PKR)', type: 'number', default: '250' },
   { key: 'free_shipping_threshold', label: 'Free shipping over (PKR)', type: 'number', default: '5000' },
   { key: 'tax_rate', label: 'Tax rate (%)', type: 'number', default: '5' },

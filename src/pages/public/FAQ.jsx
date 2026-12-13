@@ -18,7 +18,7 @@ const FAQ_SECTIONS = [
       },
       {
         q: 'Which payment methods can I use?',
-        a: 'MT Aura accepts Cash on Delivery, Bank Transfer, and Credit/Debit Card. Card orders are confirmed immediately at checkout; COD and bank-transfer orders are marked as paid once the courier collects or our team verifies the transfer. All methods are protected by MT Aura buyer protection.',
+        a: 'MT Aura accepts Cash on Delivery and Bank Transfer. COD is the easiest — pay the courier when your parcel arrives, and you can even order without an account. For bank transfer, send the amount to the account shown at checkout, then upload your payment screenshot with the payment date/time and transaction ID — our team confirms it, usually within a few hours. Need help? Tap the WhatsApp button on any page.',
       },
       {
         q: 'Do you support promo codes?',

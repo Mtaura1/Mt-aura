@@ -10,6 +10,7 @@ import { useCart } from '../context/CartContext'
 import { useWishlist } from '../context/WishlistContext'
 import { marketService } from '../services/marketService'
 import { authService } from '../services/authService'
+import { WhatsAppButton } from '../components/shared/WhatsAppButton'
 import { STORE_NAME, STORE_TAGLINE, SUPPORT_EMAIL, SUPPORT_PHONE, ROLE_LABELS } from '../constants'
 import { cn, initials } from '../utils/format'
 
@@ -250,12 +251,21 @@ export default function MarketLayout() {
   const { count: cartCount } = useCart()
   const { count: wishCount } = useWishlist()
   const [mobileOpen, setMobileOpen] = useState(false)
+  const [whatsapp, setWhatsapp] = useState('')
   const location = useLocation()
 
   useEffect(() => {
     setMobileOpen(false)
     window.scrollTo({ top: 0 })
   }, [location.pathname])
+
+  // Floating WhatsApp bubble + help contacts use the number the Super Admin
+  // edits in Settings — fall back to the support phone.
+  useEffect(() => {
+    marketService.getSiteSettings().then((res) => {
+      setWhatsapp(res.data?.whatsapp_number || SUPPORT_PHONE)
+    })
+  }, [])
 
   const navLinks = [
     { to: '/', label: 'Home' },
@@ -264,6 +274,8 @@ export default function MarketLayout() {
     { to: '/contact', label: 'Contact' },
     { to: '/faq', label: 'FAQ' },
   ]
+
+  const mobileLinks = [...navLinks, { to: '/track', label: 'Track Order' }]
 
   return (
     <div className="flex min-h-screen flex-col bg-ink-50">
@@ -361,11 +373,11 @@ export default function MarketLayout() {
         </nav>
       </header>
 
-      {/* Mobile drawer */}
+      {/* Mobile drawer — slides in from the left */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden">
-          <div className="absolute inset-0 bg-ink-950/50 backdrop-blur-sm" onClick={() => setMobileOpen(false)} />
-          <div className="absolute inset-y-0 left-0 flex w-[85vw] max-w-xs flex-col bg-white shadow-card">
+          <div className="absolute inset-0 bg-ink-950/50 backdrop-blur-sm animate-fade-in" onClick={() => setMobileOpen(false)} />
+          <div className="absolute inset-y-0 left-0 flex w-[85vw] max-w-xs flex-col bg-white shadow-card animate-slide-in-left">
             <div className="flex items-center justify-between border-b border-ink-100 p-4">
               <Logo />
               <button
@@ -377,11 +389,12 @@ export default function MarketLayout() {
               </button>
             </div>
             <div className="flex-1 overflow-y-auto p-3">
-              {navLinks.map((link) => (
+              {mobileLinks.map((link, i) => (
                 <Link
                   key={link.to}
                   to={link.to}
-                  className="block rounded-lg px-3 py-2.5 text-sm font-semibold text-ink-700 hover:bg-primary-50 hover:text-primary-700"
+                  className="block rounded-lg px-3 py-2.5 text-sm font-semibold text-ink-700 transition-all hover:bg-primary-50 hover:text-primary-700"
+                  style={{ animation: `slide-in-left .35s cubic-bezier(.16,1,.3,1) ${i * 40}ms both` }}
                 >
                   {link.label}
                 </Link>
@@ -393,10 +406,15 @@ export default function MarketLayout() {
         </div>
       )}
 
-      {/* Page content */}
+      {/* Page content — keyed by pathname so every navigation slides in */}
       <main className="flex-1">
-        <Outlet />
+        <div key={location.pathname} className="animate-page-in">
+          <Outlet />
+        </div>
       </main>
+
+      {/* Floating WhatsApp contact — always one tap away (mobile friendly) */}
+      <WhatsAppButton number={whatsapp} floating />
 
       {/* Trust strip */}
       <section className="border-t border-ink-100 bg-white">

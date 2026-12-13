@@ -2,15 +2,18 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   AlertTriangle,
   Banknote,
+  CheckCircle2,
   CircleDollarSign,
   Clock3,
   CreditCard,
+  Image as ImageIcon,
   Landmark,
   RefreshCw,
   Search,
   SlidersHorizontal,
   Undo2,
   Wallet,
+  XCircle,
 } from 'lucide-react'
 import {
   Button,
@@ -57,6 +60,229 @@ function Chip({ icon: Icon, label, value, tone = 'violet' }) {
 
 function shortId(id) {
   return `#${String(id || '').slice(0, 8).toUpperCase()}`
+}
+
+/* ── Bank-transfer proofs uploaded by buyers (COD never needs one) ───────── */
+
+const PROOF_TONES = {
+  pending: 'border-amber-200 bg-amber-50 text-amber-800',
+  verified: 'border-emerald-200 bg-emerald-50 text-emerald-800',
+  rejected: 'border-red-200 bg-red-50 text-red-700',
+}
+
+function ProofBadge({ status }) {
+  const labels = { pending: 'Pending review', verified: 'Verified', rejected: 'Rejected' }
+  return (
+    <span
+      className={cn(
+        'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-bold',
+        PROOF_TONES[status] || 'border-ink-200 bg-ink-50 text-ink-600'
+      )}
+    >
+      {status === 'verified' && <CheckCircle2 className="h-3 w-3" />}
+      {status === 'rejected' && <XCircle className="h-3 w-3" />}
+      {status === 'pending' && <Clock3 className="h-3 w-3" />}
+      {labels[status] || status}
+    </span>
+  )
+}
+
+function PaymentProofsSection() {
+  const toast = useToast()
+  const [proofs, setProofs] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [filter, setFilter] = useState('pending')
+  const [busyId, setBusyId] = useState(null)
+  const [thumbs, setThumbs] = useState({}) // proof_id → signed url
+  const [viewer, setViewer] = useState(null) // { url, title }
+  const [confirm, setConfirm] = useState(null) // { proof, decision }
+  const [saving, setSaving] = useState(false)
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    const res = await platformService.listPaymentProofs('')
+    if (res.error) {
+      toast.error(res.error, 'Could not load payment proofs')
+      setProofs([])
+    } else {
+      setProofs(res.data)
+      // Signed URLs for the private screenshots (staff-only bucket)
+      const next = {}
+      await Promise.all(
+        res.data
+          .filter((p) => p.screenshot_path)
+          .slice(0, 30)
+          .map(async (p) => {
+            next[p.id] = await platformService.getProofScreenshotUrl(p.screenshot_path)
+          })
+      )
+      setThumbs(next)
+    }
+    setLoading(false)
+  }, [toast])
+
+  useEffect(() => {
+    load()
+  }, [load])
+
+  async function runDecision() {
+    if (!confirm) return
+    setSaving(true)
+    const res = await platformService.reviewPaymentProof(confirm.proof.id, confirm.decision)
+    setSaving(false)
+    if (res.error) {
+      toast.error(res.error, 'Update failed')
+      setConfirm(null)
+      return
+    }
+    toast.success(
+      confirm.decision === 'verified'
+        ? `Payment verified — order ${confirm.proof.order_number} is now marked paid.`
+        : `Proof for order ${confirm.proof.order_number} was rejected.`,
+      confirm.decision === 'verified' ? 'Payment confirmed' : 'Proof rejected'
+    )
+    setConfirm(null)
+    load()
+  }
+
+  const visible = filter ? proofs.filter((p) => p.status === filter) : proofs
+  const pendingCount = proofs.filter((p) => p.status === 'pending').length
+
+  return (
+    <Card className="mb-4 animate-slide-up">
+      <CardHeader
+        title="Bank transfer proofs"
+        subtitle="Buyers upload their payment screenshot, date/time and transaction ID — verify to mark the order paid."
+        action={
+          <div className="flex items-center gap-2">
+            {pendingCount > 0 && (
+              <span className="rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-800">
+                {pendingCount} awaiting review
+              </span>
+            )}
+            <Button variant="ghost" size="sm" onClick={load} disabled={loading}>
+              <RefreshCw className={cn('h-4 w-4', loading && 'animate-spin')} /> Refresh
+            </Button>
+          </div>
+        }
+      />
+
+      {/* Status filter */}
+      <div className="flex flex-wrap gap-2 px-5 pt-4">
+        {[
+          { value: 'pending', label: 'Pending' },
+          { value: 'verified', label: 'Verified' },
+          { value: 'rejected', label: 'Rejected' },
+          { value: '', label: 'All' },
+        ].map((f) => (
+          <button
+            key={f.value}
+            type="button"
+            onClick={() => setFilter(f.value)}
+            className={cn(
+              'rounded-full border px-3 py-1.5 text-xs font-bold transition',
+              filter === f.value
+                ? 'border-super bg-super text-white'
+                : 'border-ink-200 bg-white text-ink-600 hover:border-ink-300'
+            )}
+          >
+            {f.label}
+          </button>
+        ))}
+      </div>
+
+      <div className="divide-y divide-ink-100">
+        {loading && proofs.length === 0 && (
+          <p className="px-5 py-6 text-sm text-ink-400">Loading proofs…</p>
+        )}
+        {!loading && visible.length === 0 && (
+          <p className="px-5 py-6 text-sm text-ink-400">
+            {filter === 'pending'
+              ? 'No proofs waiting for review — new buyer submissions appear here automatically.'
+              : 'No payment proofs match this filter.'}
+          </p>
+        )}
+        {visible.map((p) => (
+          <div key={p.id} className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center">
+            {/* Screenshot thumbnail */}
+            <button
+              type="button"
+              onClick={() => thumbs[p.id] && setViewer({ url: thumbs[p.id], title: `Payment screenshot — ${p.order_number}` })}
+              className={cn(
+                'flex h-16 w-24 shrink-0 items-center justify-center rounded-xl border border-ink-200 bg-ink-50 text-ink-400 transition',
+                thumbs[p.id] ? 'hover:border-super hover:text-super' : 'cursor-default'
+              )}
+              aria-label="View payment screenshot"
+            >
+              {thumbs[p.id] ? (
+                <img src={thumbs[p.id]} alt="Payment proof" className="h-full w-full rounded-xl object-cover" />
+              ) : (
+                <ImageIcon className="h-5 w-5" />
+              )}
+            </button>
+
+            {/* Details */}
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-bold text-ink-900">{p.order_number}</span>
+                <ProofBadge status={p.status} />
+              </div>
+              <p className="mt-1 text-xs text-ink-500">
+                {p.payment_date ? <>Paid at <b className="text-ink-700">{p.payment_date.replace('T', ' ')}</b> · </> : null}
+                {p.transaction_id ? (
+                  <code className="rounded bg-ink-100 px-1.5 py-0.5 font-mono text-[11px] text-ink-700">{p.transaction_id}</code>
+                ) : (
+                  <span className="text-ink-400">no transaction id</span>
+                )}
+              </p>
+              <p className="mt-0.5 text-xs text-ink-400">
+                From {p.uploaded_phone || '—'} · submitted {formatDateTime(p.created_at)} ({timeAgo(p.created_at)})
+                {p.notes ? ` · “${p.notes}”` : ''}
+              </p>
+            </div>
+
+            {/* Actions */}
+            {p.status === 'pending' && (
+              <div className="flex shrink-0 gap-2">
+                <Button
+                  size="sm"
+                  className="!bg-emerald-600 hover:!bg-emerald-700 focus-visible:!ring-emerald-400/40"
+                  loading={busyId === p.id}
+                  onClick={() => setConfirm({ proof: p, decision: 'verified' })}
+                >
+                  <CheckCircle2 className="h-4 w-4" /> Verify
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => setConfirm({ proof: p, decision: 'rejected' })}>
+                  <XCircle className="h-4 w-4" /> Reject
+                </Button>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+
+      {/* Screenshot viewer */}
+      <Modal open={!!viewer} onClose={() => setViewer(null)} title={viewer?.title || 'Payment screenshot'} size="lg">
+        {viewer?.url && <img src={viewer.url} alt="Payment proof full view" className="max-h-[70vh] w-full rounded-xl object-contain" />}
+      </Modal>
+
+      {/* Verify / reject confirmation */}
+      <ConfirmDialog
+        open={!!confirm}
+        onClose={() => !saving && setConfirm(null)}
+        onConfirm={runDecision}
+        loading={saving}
+        variant={confirm?.decision === 'rejected' ? 'danger' : 'success'}
+        title={confirm?.decision === 'verified' ? 'Verify this payment proof?' : 'Reject this payment proof?'}
+        message={
+          confirm?.decision === 'verified'
+            ? `This marks the transfer for order ${confirm?.proof.order_number} as received and sets the order to paid. Make sure the screenshot, date and transaction ID match your bank statement.`
+            : `This rejects the submitted proof for order ${confirm?.proof.order_number}. The buyer can submit a corrected proof afterwards.`
+        }
+        confirmText={confirm?.decision === "verified" ? "Verify payment" : "Reject proof"}
+      />
+    </Card>
+  )
 }
 
 export default function Payments() {
@@ -256,6 +482,9 @@ export default function Payments() {
         <Chip icon={Clock3} label="Pending on page" value={`${chips.pending} transactions`} tone="amber" />
         <Chip icon={Undo2} label="Refunded on page" value={`${chips.refunded} transactions`} tone="violet" />
       </div>
+
+      {/* Bank-transfer proofs awaiting review */}
+      <PaymentProofsSection />
 
       {/* Filters */}
       <Card className="mb-4">
