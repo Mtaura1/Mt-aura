@@ -13,19 +13,7 @@ import { authService } from '../services/authService'
 import { WhatsAppButton } from '../components/shared/WhatsAppButton'
 import { STORE_NAME, STORE_TAGLINE, SUPPORT_EMAIL, SUPPORT_PHONE, ROLE_LABELS } from '../constants'
 import { cn, initials } from '../utils/format'
-
-function Logo({ light = false }) {
-  return (
-    <Link to="/" className="flex items-center gap-2.5">
-      <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-primary-500 to-primary-700 font-display text-lg font-extrabold text-white shadow-pop">
-        A
-      </span>
-      <span className={cn('font-display text-xl font-extrabold tracking-tight', light ? 'text-white' : 'text-ink-900')}>
-        MT<span className="text-primary-600"> Aura</span>
-      </span>
-    </Link>
-  )
-}
+import { Logo } from '../components/market/Logo'
 
 function SearchBar({ compact = false, onNavigate }) {
   const navigate = useNavigate()
@@ -442,7 +430,7 @@ export default function MarketLayout() {
       <footer className="bg-ink-950 text-ink-300">
         <div className="container-app grid gap-10 py-14 md:grid-cols-2 lg:grid-cols-4">
           <div>
-            <Logo light />
+            <Logo light className="h-16" />
             <p className="mt-4 max-w-xs text-sm leading-relaxed text-ink-400">
               {STORE_NAME} is a next-generation marketplace bringing you quality products at honest prices. {STORE_TAGLINE}.
             </p>

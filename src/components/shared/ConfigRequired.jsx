@@ -13,11 +13,14 @@ export default function ConfigRequired({ config }) {
       <div className="w-full max-w-3xl space-y-6">
         {/* Brand */}
         <div className="flex items-center gap-3">
-          <div className="h-11 w-11 rounded-xl bg-primary-500 grid place-items-center font-black text-white text-lg">MA</div>
-          <div>
-            <p className="text-xl font-bold tracking-tight">MT Aura</p>
-            <p className="text-xs text-ink-400">Marketplace platform</p>
-          </div>
+          <img
+            src="/images/mt-aura-logo.png"
+            alt="MT Aura — Premium Store"
+            width={800}
+            height={449}
+            draggable="false"
+            className="h-12 w-auto select-none object-contain"
+          />
         </div>
 
         <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-5 flex items-start gap-4">

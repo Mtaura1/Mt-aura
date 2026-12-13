@@ -10,13 +10,15 @@ export default function AuthLayout() {
       <div className="relative hidden w-1/2 flex-col justify-between overflow-hidden bg-gradient-to-br from-primary-600 via-primary-700 to-ink-900 p-10 lg:flex">
         <div className="pointer-events-none absolute -right-24 -top-24 h-96 w-96 rounded-full bg-white/10 blur-2xl" />
         <div className="pointer-events-none absolute -bottom-32 -left-16 h-96 w-96 rounded-full bg-primary-400/20 blur-3xl" />
-        <Link to="/" className="relative flex items-center gap-3">
-          <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-white/15 font-display text-2xl font-extrabold text-white backdrop-blur">
-            A
-          </span>
-          <span className="font-display text-2xl font-extrabold text-white">
-            MT<span className="text-primary-200"> Aura</span>
-          </span>
+        <Link to="/" className="relative flex items-center" aria-label="MT Aura — Premium Store, back to home">
+          <img
+            src="/images/mt-aura-logo.png"
+            alt="MT Aura — Premium Store"
+            width={800}
+            height={449}
+            draggable="false"
+            className="h-20 w-auto select-none object-contain drop-shadow-[0_10px_30px_rgba(0,0,0,0.45)]"
+          />
         </Link>
         <div className="relative">
           <h1 className="max-w-md font-display text-4xl font-extrabold leading-tight text-white">

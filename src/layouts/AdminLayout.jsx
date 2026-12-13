@@ -143,7 +143,7 @@ export default function AdminLayout() {
           <div className="flex items-center justify-between border-b border-white/5 px-5 py-4">
             <div>
               <Logo light />
-              <p className="mt-1 pl-11 text-[11px] font-semibold uppercase tracking-wider text-admin-light/70">
+              <p className="mt-1 text-[11px] font-semibold uppercase tracking-wider text-admin-light/70">
                 Admin Console
               </p>
             </div>
