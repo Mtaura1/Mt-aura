@@ -169,9 +169,11 @@ export default function App() {
                 </Route>
 
                 {/* ── Admin dashboard ───────────────────────────────── */}
+                {/* super_admin passes too — the Super Admin has totally
+                    editable access to everything admins can do. */}
                 <Route
                   element={
-                    <ProtectedRoute allowRoles={['admin']}>
+                    <ProtectedRoute allowRoles={['admin', 'super_admin']}>
                       <AdminLayout />
                     </ProtectedRoute>
                   }

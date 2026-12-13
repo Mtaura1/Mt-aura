@@ -178,6 +178,14 @@ create table public.products (
   rating              numeric(3,2) not null default 0,
   review_count        integer not null default 0,
   sold_count          integer not null default 0,
+  -- Per-product delivery settings (see product_delivery_settings.sql)
+  delivery_fee_mode   text not null default 'default'
+                      check (delivery_fee_mode in ('default', 'custom', 'free', 'hidden')),
+  delivery_fee        numeric(12,2) check (delivery_fee is null or delivery_fee >= 0),
+  delivery_days_min   integer check (delivery_days_min is null or delivery_days_min >= 0),
+  delivery_days_max   integer check (delivery_days_max is null or delivery_days_max >= 0),
+  delivery_time_note  text not null default '',
+  guarantee_note      text not null default '',
   created_by          uuid references public.profiles(id) on delete set null,
   assigned_admin      uuid references public.profiles(id) on delete set null,
   created_at          timestamptz not null default now(),

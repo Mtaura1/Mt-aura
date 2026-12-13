@@ -17,6 +17,8 @@ import {
   BadgePercent,
   PackageSearch,
   Palette,
+  Truck,
+  ShieldCheck,
 } from 'lucide-react'
 import {
   Card,
@@ -44,6 +46,30 @@ import { PRODUCT_STATUSES, LOW_STOCK_THRESHOLD } from '../../constants'
 
 const MAX_IMAGES = 6
 
+/** Delivery fee modes — mirrored by database/product_delivery_settings.sql. */
+const DELIVERY_MODES = [
+  {
+    value: 'default',
+    label: 'Website default',
+    desc: 'Charge the shipping fee set in Settings, with the free-shipping threshold applied.',
+  },
+  {
+    value: 'custom',
+    label: 'Custom fee',
+    desc: 'Charge a specific delivery amount for this product (added once per cart line).',
+  },
+  {
+    value: 'free',
+    label: 'Free delivery',
+    desc: 'Show “Free delivery” and charge nothing for this product.',
+  },
+  {
+    value: 'hidden',
+    label: 'Hide delivery info',
+    desc: 'Show no delivery fee on the product page and charge nothing at checkout.',
+  },
+]
+
 const DEFAULT_VALUES = {
   name: '',
   slug: '',
@@ -56,6 +82,12 @@ const DEFAULT_VALUES = {
   low_stock_threshold: String(LOW_STOCK_THRESHOLD),
   status: 'draft',
   featured: false,
+  delivery_fee_mode: 'default',
+  delivery_fee: '',
+  delivery_days_min: '',
+  delivery_days_max: '',
+  delivery_time_note: '',
+  guarantee_note: '',
 }
 
 function SectionTitle({ icon: Icon, title, subtitle }) {
@@ -285,6 +317,12 @@ export default function ProductForm() {
           low_stock_threshold: String(p.low_stock_threshold ?? LOW_STOCK_THRESHOLD),
           status: p.status || 'draft',
           featured: !!p.featured,
+          delivery_fee_mode: p.delivery_fee_mode || 'default',
+          delivery_fee: p.delivery_fee !== null && p.delivery_fee !== undefined ? String(p.delivery_fee) : '',
+          delivery_days_min: p.delivery_days_min !== null && p.delivery_days_min !== undefined ? String(p.delivery_days_min) : '',
+          delivery_days_max: p.delivery_days_max !== null && p.delivery_days_max !== undefined ? String(p.delivery_days_max) : '',
+          delivery_time_note: p.delivery_time_note || '',
+          guarantee_note: p.guarantee_note || '',
         })
         setImages(p.images?.length ? p.images : [''])
         setImgErrors((p.images?.length ? p.images : ['']).map(() => null))
@@ -379,6 +417,35 @@ export default function ProductForm() {
       if (Number(v) < 0) return 'Threshold cannot be negative.'
       return null
     },
+    delivery_fee: (v) => {
+      if (values.delivery_fee_mode !== 'custom') return null
+      if (v === '' || v === null || v === undefined) return 'Enter the custom delivery fee amount.'
+      const err = isNumber(v, 'Delivery fee')
+      if (err) return err
+      if (Number(v) < 0) return 'Delivery fee cannot be negative.'
+      return null
+    },
+    delivery_days_min: (v) => {
+      if (v === '' || v === null || v === undefined) return null
+      const err = isNumber(v, 'Delivery days (from)')
+      if (err) return err
+      if (Number(v) < 0 || !Number.isInteger(Number(v))) return 'Use a whole number of days, 0 or more.'
+      return null
+    },
+    delivery_days_max: (v) => {
+      if (v === '' || v === null || v === undefined) return null
+      const err = isNumber(v, 'Delivery days (to)')
+      if (err) return err
+      if (Number(v) < 0 || !Number.isInteger(Number(v))) return 'Use a whole number of days, 0 or more.'
+      if (
+        values.delivery_days_min !== '' &&
+        values.delivery_days_max !== '' &&
+        Number(v) < Number(values.delivery_days_min)
+      ) {
+        return '“To” must be greater than or equal to “from”.'
+      }
+      return null
+    },
   }
 
   const handleSubmit = async (e) => {
@@ -440,6 +507,17 @@ export default function ProductForm() {
       status: values.status,
       featured: values.featured,
       images: images.map((u) => u.trim()).filter(Boolean),
+      delivery_fee_mode: values.delivery_fee_mode || 'default',
+      delivery_fee:
+        values.delivery_fee_mode === 'custom' && values.delivery_fee !== ''
+          ? Number(values.delivery_fee)
+          : null,
+      delivery_days_min:
+        values.delivery_days_min === '' ? null : Math.max(0, Math.floor(Number(values.delivery_days_min))),
+      delivery_days_max:
+        values.delivery_days_max === '' ? null : Math.max(0, Math.floor(Number(values.delivery_days_max))),
+      delivery_time_note: values.delivery_time_note.trim(),
+      guarantee_note: values.guarantee_note.trim(),
     }
 
     setSaving(true)
@@ -677,6 +755,113 @@ export default function ProductForm() {
                   />
                 </div>
               </div>
+            </div>
+          </Card>
+
+          {/* Delivery & guarantee */}
+          <Card>
+            <CardHeader
+              title="Delivery & guarantee"
+              subtitle="Per-product delivery fee, delivery estimate and order guarantee — shown on the product page"
+            />
+            <div className="space-y-5 p-5">
+              <SectionTitle
+                icon={Truck}
+                title="Delivery fee"
+                subtitle="What the customer pays for delivery of this product"
+              />
+              <div className="grid gap-3 sm:grid-cols-2">
+                {DELIVERY_MODES.map((m) => {
+                  const active = values.delivery_fee_mode === m.value
+                  return (
+                    <button
+                      key={m.value}
+                      type="button"
+                      onClick={() => set('delivery_fee_mode', m.value)}
+                      aria-pressed={active}
+                      className={`rounded-xl border p-3.5 text-left transition-all ${
+                        active
+                          ? 'border-admin bg-admin-softer ring-1 ring-admin'
+                          : 'border-ink-200 bg-white hover:border-ink-300'
+                      }`}
+                    >
+                      <p className={`text-sm font-bold ${active ? 'text-admin' : 'text-ink-800'}`}>{m.label}</p>
+                      <p className="mt-1 text-xs leading-relaxed text-ink-500">{m.desc}</p>
+                    </button>
+                  )
+                })}
+              </div>
+
+              {values.delivery_fee_mode === 'custom' && (
+                <Field
+                  label="Custom delivery fee (PKR)"
+                  required
+                  error={errors.delivery_fee}
+                  hint="Charged once for this product per cart line (not per unit)."
+                >
+                  <Input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={values.delivery_fee}
+                    onChange={(e) => set('delivery_fee', e.target.value)}
+                    error={errors.delivery_fee}
+                    placeholder="e.g. 150"
+                  />
+                </Field>
+              )}
+
+              <SectionTitle
+                icon={Truck}
+                title="Delivery estimate"
+                subtitle="Leave all three fields empty to hide the estimate from buyers completely"
+              />
+              <div className="grid gap-5 sm:grid-cols-3">
+                <Field label="Delivery days — from" error={errors.delivery_days_min} hint="e.g. 2">
+                  <Input
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={values.delivery_days_min}
+                    onChange={(e) => set('delivery_days_min', e.target.value)}
+                    error={errors.delivery_days_min}
+                  />
+                </Field>
+                <Field label="Delivery days — to" error={errors.delivery_days_max} hint="e.g. 4">
+                  <Input
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={values.delivery_days_max}
+                    onChange={(e) => set('delivery_days_max', e.target.value)}
+                    error={errors.delivery_days_max}
+                  />
+                </Field>
+                <Field
+                  label="Delivery time (optional)"
+                  hint="Shown under the estimate, e.g. a drop-off window."
+                >
+                  <Input
+                    value={values.delivery_time_note}
+                    onChange={(e) => set('delivery_time_note', e.target.value)}
+                    placeholder="Between 9:00 AM and 6:00 PM"
+                  />
+                </Field>
+              </div>
+
+              <SectionTitle
+                icon={ShieldCheck}
+                title="Order guarantee"
+                subtitle="Leave empty to show the platform's standard buyer-protection text"
+              />
+              <Field label="Guarantee note">
+                <Textarea
+                  rows={3}
+                  value={values.guarantee_note}
+                  onChange={(e) => set('guarantee_note', e.target.value)}
+                  placeholder="e.g. Includes a 1-year manufacturer warranty. Damaged on arrival? We replace or refund — no questions asked."
+                />
+              </Field>
             </div>
           </Card>
 

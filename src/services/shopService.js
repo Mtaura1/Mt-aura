@@ -181,9 +181,12 @@ export const shopService = {
     try {
       if (!Array.isArray(items) || items.length === 0) return { error: 'Your cart is empty.' }
 
-      // Re-read prices/stock from the database (never trust the client)
+      // Re-read prices/stock/delivery settings from the database (never trust the client)
       const ids = [...new Set(items.map((i) => i.product_id))]
-      const { data: products, error: pErr } = await supabase.from('products').select('id, name, price, stock, sku').in('id', ids)
+      const { data: products, error: pErr } = await supabase
+        .from('products')
+        .select('id, name, price, stock, sku, delivery_fee_mode, delivery_fee')
+        .in('id', ids)
       if (pErr) throw pErr
       const productMap = new Map((products || []).map((p) => [p.id, p]))
 
@@ -201,6 +204,8 @@ export const shopService = {
 
       const lines = []
       let subtotal = 0
+      let customShipTotal = 0
+      let hasDefaultLines = false
       for (const item of items) {
         const product = productMap.get(item.product_id)
         if (!product) return { error: 'A product in your cart is no longer available.' }
@@ -219,6 +224,17 @@ export const shopService = {
         const unitPrice = Number(product.price) + Number(variant?.price_delta || 0)
         const lineTotal = unitPrice * qty
         subtotal += lineTotal
+
+        // Per-product delivery rules (mirrors the SQL place_guest_order RPC):
+        // custom → the product's fee once per line; default → the platform
+        // shipping fee applies; free/hidden → nothing.
+        const dMode = product.delivery_fee_mode || 'default'
+        if (dMode === 'custom') {
+          customShipTotal += Number(product.delivery_fee) || 0
+        } else if (dMode === 'default') {
+          hasDefaultLines = true
+        }
+
         lines.push({
           product_id: product.id,
           variant_id: variant?.id || null,
@@ -236,7 +252,12 @@ export const shopService = {
       const { data: settings } = await marketService.getSiteSettings()
       const s = { ...FALLBACK_SETTINGS, ...settings }
       const freeThreshold = Number(s.free_shipping_threshold) || 0
-      const shippingFee = freeThreshold > 0 && subtotal >= freeThreshold ? 0 : Number(s.shipping_fee) || 0
+      // The website-wide fee only applies when at least one line uses 'default'
+      let defaultFee = 0
+      if (hasDefaultLines) {
+        defaultFee = freeThreshold > 0 && subtotal >= freeThreshold ? 0 : Number(s.shipping_fee) || 0
+      }
+      const shippingFee = Number((defaultFee + customShipTotal).toFixed(2))
       const taxRate = Number(s.tax_rate) || 0
       const tax = Number(((subtotal * taxRate) / 100).toFixed(2))
 

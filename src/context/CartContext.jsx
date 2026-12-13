@@ -40,6 +40,10 @@ function guestLine(product, quantity, variant) {
       price: Number(product?.price) || 0,
       stock: product?.stock ?? null,
       images: Array.isArray(product?.images) ? product.images : [],
+      // Per-product delivery settings so the cart can price delivery
+      // before the order is re-validated server-side.
+      delivery_fee_mode: product?.delivery_fee_mode || 'default',
+      delivery_fee: product?.delivery_fee ?? null,
     },
     variant: variant
       ? {

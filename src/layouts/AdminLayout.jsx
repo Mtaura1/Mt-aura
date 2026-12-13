@@ -63,7 +63,7 @@ const NAV = [
 ]
 
 export default function AdminLayout() {
-  const { profile, signOut, hasPermission } = useAuth()
+  const { profile, signOut, hasPermission, isSuperAdmin } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
   const [mobileOpen, setMobileOpen] = useState(false)
@@ -119,10 +119,12 @@ export default function AdminLayout() {
       {/* Scope notice */}
       <div className="mx-1 mt-2 rounded-xl border border-admin/40 bg-admin/10 p-3.5">
         <p className="flex items-center gap-1.5 text-xs font-bold text-admin-light">
-          <PackageSearch className="h-3.5 w-3.5" /> Scoped access
+          <PackageSearch className="h-3.5 w-3.5" /> {isSuperAdmin ? 'Full platform access' : 'Scoped access'}
         </p>
         <p className="mt-1 text-[11px] leading-relaxed text-ink-400">
-          You manage products assigned to you. Platform-wide administration lives with the Super Admin.
+          {isSuperAdmin
+            ? 'You are the Super Admin — every product, order and setting on this console is fully editable by you.'
+            : 'You manage products assigned to you. Platform-wide administration lives with the Super Admin.'}
         </p>
       </div>
     </nav>

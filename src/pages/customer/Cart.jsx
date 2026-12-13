@@ -153,12 +153,31 @@ export default function Cart() {
     [addresses, selectedAddressId]
   )
 
+  // Per-product delivery rules (mirrors the server-side re-price):
+  // custom lines add their own fee, free/hidden lines add nothing, and the
+  // website-wide shipping fee (with its free-shipping threshold) only applies
+  // when at least one line uses the 'default' mode.
+  const hasDefaultLines = useMemo(
+    () => items.some((i) => (i.product?.delivery_fee_mode || 'default') === 'default'),
+    [items]
+  )
+  const customShipTotal = useMemo(
+    () =>
+      items.reduce((sum, i) => {
+        const mode = i.product?.delivery_fee_mode || 'default'
+        return mode === 'custom' ? sum + (Number(i.product?.delivery_fee) || 0) : sum
+      }, 0),
+    [items]
+  )
+
   const freeShipping = useMemo(() => {
+    if (!hasDefaultLines) return false
     const threshold = Number(settings.free_shipping_threshold) || 0
     return threshold > 0 && subtotal >= threshold
-  }, [subtotal, settings])
+  }, [subtotal, settings, hasDefaultLines])
 
-  const shippingFee = freeShipping ? 0 : Number(settings.shipping_fee) || 0
+  const defaultShipFee = hasDefaultLines && !freeShipping ? Number(settings.shipping_fee) || 0 : 0
+  const shippingFee = Number((defaultShipFee + customShipTotal).toFixed(2))
   const tax = useMemo(() => (subtotal * (Number(settings.tax_rate) || 0)) / 100, [subtotal, settings])
   const promoDiscount = useMemo(() => {
     if (!appliedPromo) return 0
@@ -479,6 +498,14 @@ export default function Cart() {
                         </p>
                       )}
                       <p className="mt-0.5 text-xs text-ink-400">{formatPrice(price)} each</p>
+                      {(product?.delivery_fee_mode || 'default') === 'custom' && (
+                        <p className="mt-0.5 text-[11px] font-semibold text-customer-dark">
+                          Delivery: {formatPrice(Number(product?.delivery_fee) || 0)}
+                        </p>
+                      )}
+                      {product?.delivery_fee_mode === 'free' && (
+                        <p className="mt-0.5 text-[11px] font-semibold text-emerald-600">Free delivery</p>
+                      )}
                       <div className="mt-1 flex items-center gap-2">
                         {lowStock && <Badge color="amber" dot>Only {maxStock} left</Badge>}
                         {(maxStock ?? 0) <= 0 && <Badge color="red" dot>Out of stock</Badge>}
@@ -580,16 +607,21 @@ export default function Cart() {
                   <span className="font-semibold text-ink-800">{formatPrice(subtotal)}</span>
                 </p>
                 <p className="flex justify-between text-ink-500">
-                  <span>Shipping</span>
-                  {freeShipping ? (
+                  <span>Delivery</span>
+                  {shippingFee <= 0 ? (
                     <span className="font-bold text-emerald-600">FREE</span>
                   ) : (
                     <span className="font-semibold text-ink-800">{formatPrice(shippingFee)}</span>
                   )}
                 </p>
-                {!freeShipping && Number(settings.free_shipping_threshold) > 0 && (
+                {customShipTotal > 0 && (
                   <p className="text-xs text-ink-400">
-                    Add {formatPrice(settings.free_shipping_threshold - subtotal)} more for free shipping.
+                    Includes {formatPrice(customShipTotal)} in per-item delivery fees.
+                  </p>
+                )}
+                {hasDefaultLines && !freeShipping && Number(settings.free_shipping_threshold) > 0 && (
+                  <p className="text-xs text-ink-400">
+                    Add {formatPrice(settings.free_shipping_threshold - subtotal)} more for free shipping on standard items.
                   </p>
                 )}
                 <p className="flex justify-between text-ink-500">

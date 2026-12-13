@@ -15,7 +15,7 @@ import { useCart } from '../../context/CartContext'
 import { useWishlist } from '../../context/WishlistContext'
 import { useToast } from '../../context/ToastContext'
 import { LOW_STOCK_THRESHOLD } from '../../constants'
-import { cn, clamp, initials, timeAgo, truncate, formatVariantLabel, colorSwatch } from '../../utils/format'
+import { cn, clamp, initials, timeAgo, truncate, formatVariantLabel, colorSwatch, formatPrice } from '../../utils/format'
 
 const FALLBACK_IMG = (seed) => `https://picsum.photos/seed/${encodeURIComponent(seed || 'mt-aura')}/640/640`
 
@@ -104,6 +104,21 @@ export default function ProductDetail() {
   const [review, setReview] = useState({ rating: 0, title: '', comment: '' })
   const [reviewErrors, setReviewErrors] = useState({})
   const [submittingReview, setSubmittingReview] = useState(false)
+
+  // Website-wide delivery defaults (used when the product uses 'default' mode)
+  const [siteSettings, setSiteSettings] = useState({ shipping_fee: 250, free_shipping_threshold: 5000 })
+  useEffect(() => {
+    let alive = true
+    marketService.getSiteSettings().then((res) => {
+      if (!alive) return
+      if (res.data && Object.keys(res.data).length > 0) {
+        setSiteSettings((s) => ({ ...s, ...res.data }))
+      }
+    })
+    return () => {
+      alive = false
+    }
+  }, [])
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -236,6 +251,45 @@ export default function ProductDetail() {
   const reviewCount = product.review_count ?? reviews.length
   const wished = isInWishlist(product.id)
   const shortDescription = product.description ? truncate(product.description, 200) : ''
+
+  /* ── Delivery & guarantee (admin-configured per product) ── */
+
+  const deliveryMode = product.delivery_fee_mode || 'default'
+  const customDeliveryFee = Number(product.delivery_fee) || 0
+  const defaultShipFee = Number(siteSettings.shipping_fee) || 0
+  const freeThreshold = Number(siteSettings.free_shipping_threshold) || 0
+
+  // Estimated arrival window — computed only when the admin set day(s)
+  const arrivalRange = useMemo(() => {
+    const min = product?.delivery_days_min != null ? Number(product.delivery_days_min) : null
+    const max = product?.delivery_days_max != null ? Number(product.delivery_days_max) : null
+    if (min == null && max == null) return null
+    const lo = min ?? max
+    const hi = max ?? lo
+    const fmt = (d) => d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
+    const from = new Date()
+    from.setDate(from.getDate() + lo)
+    const to = new Date()
+    to.setDate(to.getDate() + hi)
+    return lo === hi ? fmt(from) : `${fmt(from)} – ${fmt(to)}`
+  }, [product?.delivery_days_min, product?.delivery_days_max])
+  const timeNote = String(product.delivery_time_note || '').trim()
+  const guaranteeNote = String(product.guarantee_note || '').trim()
+
+  const deliveryTitle =
+    deliveryMode === 'free'
+      ? 'Free delivery'
+      : deliveryMode === 'custom'
+        ? `Delivery ${formatPrice(customDeliveryFee)}`
+        : `Delivery from ${formatPrice(defaultShipFee)}`
+  const deliverySub =
+    deliveryMode === 'free'
+      ? 'No delivery charge on this item'
+      : deliveryMode === 'custom'
+        ? 'Flat fee for this item, charged once'
+        : freeThreshold > 0
+          ? `Free over ${formatPrice(freeThreshold)}`
+          : 'Website standard rate'
 
   /* ── Cart / wishlist actions ── */
 
@@ -579,24 +633,83 @@ export default function ProductDetail() {
               </button>
             </div>
 
-            {/* Assurance rows */}
+            {/* Assurance rows — delivery row follows the product's fee mode */}
             <div className="mt-6 grid gap-3 rounded-2xl border border-ink-100 bg-white p-4 sm:grid-cols-3">
               {[
-                { icon: Truck, title: 'Free shipping', text: 'On orders over Rs 5,000' },
+                deliveryMode !== 'hidden' && {
+                  icon: Truck,
+                  title: deliveryTitle,
+                  text: deliverySub,
+                },
                 { icon: RotateCcw, title: '14-day returns', text: 'No-questions-asked policy' },
-                { icon: ShieldCheck, title: 'Secure payment', text: 'Card, COD & transfer' },
-              ].map((item) => (
-                <div key={item.title} className="flex items-center gap-2.5">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary-50 text-primary-600">
-                    <item.icon className="h-4 w-4" />
-                  </span>
-                  <div>
-                    <p className="text-xs font-bold text-ink-900">{item.title}</p>
-                    <p className="text-[11px] text-ink-400">{item.text}</p>
+                { icon: ShieldCheck, title: 'Secure payment', text: 'COD & bank transfer' },
+              ]
+                .filter(Boolean)
+                .map((item) => (
+                  <div key={item.title} className="flex items-center gap-2.5">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary-50 text-primary-600">
+                      <item.icon className="h-4 w-4" />
+                    </span>
+                    <div>
+                      <p className="text-xs font-bold text-ink-900">{item.title}</p>
+                      <p className="text-[11px] text-ink-400">{item.text}</p>
+                    </div>
                   </div>
-                </div>
-              ))}
+                ))}
             </div>
+
+            {/* Delivery & guarantee details — only what the seller actually set */}
+            {(deliveryMode !== 'hidden' || arrivalRange || timeNote || guaranteeNote) && (
+              <div className="mt-4 space-y-2.5 rounded-2xl border border-ink-100 bg-ink-50/50 p-4">
+                {deliveryMode !== 'hidden' && (
+                  <p className="flex items-start gap-2.5 text-sm text-ink-700">
+                    <Truck className="mt-0.5 h-4 w-4 shrink-0 text-primary-600" />
+                    <span>
+                      {deliveryMode === 'custom' && (
+                        <>
+                          This item has a flat delivery fee of <b>{formatPrice(customDeliveryFee)}</b> — added once at
+                          checkout.
+                        </>
+                      )}
+                      {deliveryMode === 'free' && <>This item ships <b>free</b> — no delivery charge at checkout.</>}
+                      {deliveryMode === 'default' && (
+                        <>
+                          Standard delivery is <b>{formatPrice(defaultShipFee)}</b>
+                          {freeThreshold > 0 && (
+                            <>
+                              {' '}— free on orders over <b>{formatPrice(freeThreshold)}</b>
+                            </>
+                          )}
+                          .
+                        </>
+                      )}
+                    </span>
+                  </p>
+                )}
+                {(arrivalRange || timeNote) && (
+                  <p className="flex items-start gap-2.5 text-sm text-ink-700">
+                    <BadgeCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary-600" />
+                    <span>
+                      {arrivalRange && (
+                        <>
+                          Estimated delivery: <b>{arrivalRange}</b>
+                        </>
+                      )}
+                      {arrivalRange && timeNote && ' · '}
+                      {timeNote && <span className="text-ink-500">{timeNote}</span>}
+                    </span>
+                  </p>
+                )}
+                {guaranteeNote && (
+                  <p className="flex items-start gap-2.5 text-sm text-ink-700">
+                    <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary-600" />
+                    <span>
+                      <b>Order guarantee:</b> {guaranteeNote}
+                    </span>
+                  </p>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
@@ -650,6 +763,24 @@ export default function ProductDetail() {
                       <dt className="text-xs font-semibold text-ink-400">Units sold</dt>
                       <dd className="mt-0.5 font-bold text-ink-800">{(product.sold_count || 0).toLocaleString()}</dd>
                     </div>
+                    {deliveryMode === 'custom' && (
+                      <div className="rounded-xl bg-ink-50 p-3">
+                        <dt className="text-xs font-semibold text-ink-400">Delivery fee</dt>
+                        <dd className="mt-0.5 font-bold text-ink-800">{formatPrice(customDeliveryFee)}</dd>
+                      </div>
+                    )}
+                    {deliveryMode === 'free' && (
+                      <div className="rounded-xl bg-ink-50 p-3">
+                        <dt className="text-xs font-semibold text-ink-400">Delivery</dt>
+                        <dd className="mt-0.5 font-bold text-emerald-600">Free</dd>
+                      </div>
+                    )}
+                    {deliveryMode !== 'hidden' && arrivalRange && (
+                      <div className="rounded-xl bg-ink-50 p-3">
+                        <dt className="text-xs font-semibold text-ink-400">Delivery estimate</dt>
+                        <dd className="mt-0.5 font-bold text-ink-800">{arrivalRange}</dd>
+                      </div>
+                    )}
                   </dl>
                 </div>
                 <div className="rounded-2xl bg-primary-50 p-5 ring-1 ring-primary-100">
@@ -731,8 +862,15 @@ export default function ProductDetail() {
                   </span>
                   <h4 className="mt-3 text-sm font-bold text-ink-900">Delivery estimates</h4>
                   <p className="mt-1.5 text-sm leading-relaxed text-ink-500">
-                    Standard delivery takes 3–7 business days and costs Rs 250 — free on every order over Rs 5,000.
-                    Express 1–2 day delivery is available for select regions at checkout.
+                    {deliveryMode === 'hidden'
+                      ? 'Delivery for this item is arranged personally after you order — our team contacts you on the phone number or WhatsApp you provide at checkout.'
+                      : deliveryMode === 'custom'
+                        ? `This item carries a flat delivery fee of ${formatPrice(customDeliveryFee)}, charged once per order line at checkout.`
+                        : deliveryMode === 'free'
+                          ? 'This item ships free — there is no delivery charge for it at checkout.'
+                          : `Standard delivery takes 3–7 business days and costs ${formatPrice(defaultShipFee)}${freeThreshold > 0 ? ` — free on every order over ${formatPrice(freeThreshold)}` : ''}.`}
+                    {deliveryMode !== 'hidden' && arrivalRange && ` Estimated arrival: ${arrivalRange}.`}
+                    {timeNote && ` ${timeNote}.`}
                   </p>
                 </div>
                 <div className="rounded-2xl border border-ink-100 p-5">

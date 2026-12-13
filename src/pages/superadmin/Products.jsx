@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { PackageSearch, Pencil, Search, Star, Trash2, UserCog } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { ExternalLink, PackageSearch, Pencil, Search, Star, Trash2, UserCog } from 'lucide-react'
 import {
   Badge,
   Button,
@@ -48,6 +49,7 @@ const EMPTY_EDIT = {
 /** Super Admin — platform-wide catalog control. */
 export default function Products() {
   const toast = useToast()
+  const navigate = useNavigate()
 
   // Filters
   const [search, setSearch] = useState('')
@@ -262,6 +264,20 @@ export default function Products() {
       render: (p) => <PriceTag price={p.price} comparePrice={p.compare_price} size="sm" />,
     },
     {
+      key: 'delivery',
+      label: 'Delivery',
+      render: (p) => {
+        const mode = p.delivery_fee_mode || 'default'
+        const cfg = {
+          default: { color: 'gray', label: 'Website default' },
+          custom: { color: 'indigo', label: `Rs ${Number(p.delivery_fee || 0).toLocaleString()} · custom` },
+          free: { color: 'green', label: 'Free delivery' },
+          hidden: { color: 'orange', label: 'Hidden' },
+        }[mode] || { color: 'gray', label: 'Website default' }
+        return <Badge color={cfg.color} dot>{cfg.label}</Badge>
+      },
+    },
+    {
       key: 'stock',
       label: 'Stock',
       render: (p) => (
@@ -291,7 +307,17 @@ export default function Products() {
       align: 'right',
       render: (p) => (
         <div className="flex items-center justify-end gap-1.5">
-          <Button variant="outline" size="xs" className="px-2" title="Edit product" onClick={() => openEdit(p)} aria-label={`Edit ${p.name}`}>
+          <Button
+            variant="outline"
+            size="xs"
+            className="px-2"
+            title="Open the full product editor (delivery fee, estimates, guarantee, photos…)"
+            onClick={() => navigate(`/admin/products/${p.id}/edit`)}
+            aria-label={`Open full editor for ${p.name}`}
+          >
+            <ExternalLink className="h-3.5 w-3.5" />
+          </Button>
+          <Button variant="outline" size="xs" className="px-2" title="Quick edit product" onClick={() => openEdit(p)} aria-label={`Edit ${p.name}`}>
             <Pencil className="h-3.5 w-3.5" />
           </Button>
           <Button variant="outline" size="xs" className="px-2" title="Assign owner" onClick={() => openAssign(p)} aria-label={`Assign owner for ${p.name}`}>
