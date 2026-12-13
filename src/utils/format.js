@@ -96,10 +96,24 @@ export function initials(name) {
     .join('')
 }
 
-export function generateOrderNumber() {
-  const stamp = Date.now().toString(36).toUpperCase()
-  const rand = Math.random().toString(36).slice(2, 5).toUpperCase()
-  return `MTA-${stamp}-${rand}`
+// Order numbers are now assigned by the database trigger as
+// PO-MT-<4-digit serial>-<3 random digits>-<member last 4> (see
+// database/member_order_product_ids.sql) — no client-side generator needed.
+
+/** Shared alphabet for item codes (no 0/O, 1/I/L — avoids read-back confusion). */
+const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
+
+/**
+ * 9-character random item code (letters + numbers), e.g. "K7M2XQ94RD".
+ * The product form pre-fills this; the database also auto-generates one
+ * when a product is created without a code.
+ */
+export function generateProductCode() {
+  let out = ''
+  for (let i = 0; i < 9; i++) {
+    out += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)]
+  }
+  return out
 }
 
 export function generateSKU(name) {

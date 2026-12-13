@@ -9,7 +9,7 @@ import { cn } from '../../utils/format'
  * payment date/time and the transaction ID after sending money to the store's
  * bank account. Works for guests (no login) and signed-in customers.
  *
- *  <PaymentProofForm orderNumber="MTA-…" defaultPhone="+92…" onDone={fn} />
+ *  <PaymentProofForm orderNumber="PO-MT-…" defaultPhone="+92…" onDone={fn} />
  */
 export default function PaymentProofForm({ orderNumber, defaultPhone = '', onDone, className }) {
   const fileRef = useRef(null)

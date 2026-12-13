@@ -126,6 +126,7 @@ create table public.profiles (
   role_id            uuid references public.roles(id) on delete set null,
   status             text not null default 'active'
                      check (status in ('active', 'banned')),
+  member_no          smallint,
   notification_prefs jsonb not null default '{}'::jsonb,
   created_at         timestamptz not null default now(),
   updated_at         timestamptz not null default now()
@@ -171,6 +172,7 @@ create table public.products (
   stock               integer not null default 0 check (stock >= 0),
   low_stock_threshold integer not null default 10,
   sku                 text default '',
+  product_code        text,
   images              jsonb not null default '[]'::jsonb,
   status              text not null default 'active'
                       check (status in ('active', 'draft', 'archived')),
@@ -684,15 +686,29 @@ $$;
 -- 04 · TRIGGERS & AUTOMATIONS
 -- ============================================================================
 
--- a) Auto-create a profile whenever a user signs up.
+-- a) Auto-create a profile whenever a user signs up — with a unique 4-digit
+--    member number (cycles 1 → 9999, skips numbers already taken).
+create sequence if not exists public.member_no_seq
+  as smallint minvalue 1 maxvalue 9999 cycle;
+
+create sequence if not exists public.order_serial_seq
+  as integer minvalue 1001 maxvalue 9999 cycle;
+
 create or replace function public.handle_new_user()
 returns trigger
 language plpgsql
 security definer
 set search_path = public
 as $$
+declare
+  v_member_no smallint;
 begin
-  insert into public.profiles (id, email, full_name, phone, role, status)
+  loop
+    v_member_no := nextval('public.member_no_seq');
+    exit when not exists (select 1 from public.profiles p where p.member_no = v_member_no);
+  end loop;
+
+  insert into public.profiles (id, email, full_name, phone, role, status, member_no)
   values (
     new.id,
     coalesce(new.email, ''),
@@ -703,7 +719,8 @@ begin
         then new.raw_user_meta_data->>'target_role'
       else 'customer'
     end,
-    'active'
+    'active',
+    v_member_no
   )
   on conflict (id) do nothing;
   return new;
@@ -828,6 +845,129 @@ create trigger products_touch before update on public.products
 drop trigger if exists orders_touch on public.orders;
 create trigger orders_touch before update on public.orders
   for each row execute function public.touch_updated_at();
+
+-- c2) Public order number — PO-MT-####-###-#### — assigned on every new order
+--     (4-digit serial · 3 random digits · last 4 of the buyer's member number,
+--     or the guest's phone digits for guest checkouts). Legacy 'MTA-' numbers
+--     passed by older clients are replaced automatically.
+create or replace function public.assign_order_number()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_tail      text;
+  v_serial    integer;
+  v_rand      text;
+  v_candidate text;
+  v_tries     integer := 0;
+begin
+  if new.order_number is not null and new.order_number not like 'MTA-%' then
+    return new;
+  end if;
+
+  if new.customer_id is not null then
+    select lpad(p.member_no::text, 4, '0') into v_tail
+      from public.profiles p where p.id = new.customer_id;
+  end if;
+
+  if coalesce(v_tail, '') = '' then
+    v_tail := regexp_replace(
+      coalesce(to_jsonb(new) ->> 'guest_phone', coalesce(new.shipping_address ->> 'phone', '')),
+      '\D', '', 'g');
+    v_tail := right(v_tail, 4);
+    if char_length(v_tail) < 4 then v_tail := '0000'; end if;
+  end if;
+
+  loop
+    v_tries    := v_tries + 1;
+    v_serial   := nextval('public.order_serial_seq');
+    v_rand     := lpad(floor(random() * 1000)::int::text, 3, '0');
+    v_candidate := 'PO-MT-' || v_serial::text || '-' || v_rand || '-' || v_tail;
+    exit when not exists (select 1 from public.orders o where o.order_number = v_candidate)
+           or v_tries >= 8;
+  end loop;
+
+  new.order_number := v_candidate;
+  return new;
+end;
+$$;
+
+drop trigger if exists orders_assign_number on public.orders;
+create trigger orders_assign_number
+  before insert on public.orders
+  for each row execute function public.assign_order_number();
+
+-- c3) Item code — 9-character letters+numbers, auto-generated when a product
+--     is created without one; only a Super Admin can change it afterwards.
+create or replace function public.gen_product_code()
+returns text
+language plpgsql
+volatile
+set search_path = public
+as $$
+declare
+  v_alphabet text := 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  v_code     text;
+  i          int;
+begin
+  loop
+    v_code := '';
+    for i in 1 .. 9 loop
+      v_code := v_code || substr(v_alphabet, floor(random() * length(v_alphabet))::int + 1, 1);
+    end loop;
+    exit when not exists (select 1 from public.products p where p.product_code = v_code);
+  end loop;
+  return v_code;
+end;
+$$;
+
+create or replace function public.ensure_product_code()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if coalesce(new.product_code, '') = '' then
+    new.product_code := public.gen_product_code();
+  else
+    new.product_code := upper(regexp_replace(new.product_code, '[^A-Za-z0-9]', '', 'g'));
+    if char_length(new.product_code) <> 9 then
+      raise exception 'Item code must be exactly 9 letters and/or numbers (got "%").',
+        new.product_code;
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists products_ensure_code on public.products;
+create trigger products_ensure_code
+  before insert on public.products
+  for each row execute function public.ensure_product_code();
+
+create or replace function public.protect_product_code()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.product_code is distinct from old.product_code
+     and not public.is_super_admin() then
+    raise exception 'Only the Super Admin can change an item code after the product is created.'
+      using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists products_protect_code on public.products;
+create trigger products_protect_code
+  before update on public.products
+  for each row execute function public.protect_product_code();
 
 drop trigger if exists reviews_touch on public.reviews;
 create trigger reviews_touch before update on public.reviews

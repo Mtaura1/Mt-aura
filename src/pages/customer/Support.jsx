@@ -451,7 +451,7 @@ export default function Support() {
               <Input
                 value={ticketForm.subject}
                 onChange={(e) => setTicketForm((f) => ({ ...f, subject: e.target.value }))}
-                placeholder="e.g. Order #MTA-1234 arrived damaged"
+                placeholder="e.g. Order #PO-MT-1001 arrived damaged"
                 maxLength={120}
               />
             </Field>

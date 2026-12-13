@@ -1,5 +1,5 @@
 import { supabase, getErrorMessage } from '../lib/supabase'
-import { generateOrderNumber, formatVariantLabel } from '../utils/format'
+import { formatVariantLabel } from '../utils/format'
 import { marketService } from './marketService'
 
 const FALLBACK_SETTINGS = { shipping_fee: 250, free_shipping_threshold: 5000, tax_rate: 5 }
@@ -293,7 +293,7 @@ export const shopService = {
       const { data: order, error: oErr } = await supabase
         .from('orders')
         .insert({
-          order_number: generateOrderNumber(),
+          // order_number is assigned by the DB trigger: PO-MT-####-###-####
           customer_id: userId,
           status: 'pending',
           payment_status: 'pending',

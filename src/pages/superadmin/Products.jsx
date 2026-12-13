@@ -254,6 +254,16 @@ export default function Products() {
       render: (p) => <span className="text-ink-600">{p.category?.name || '—'}</span>,
     },
     {
+      key: 'code',
+      label: 'Item code',
+      render: (p) =>
+        p.product_code ? (
+          <span className="font-mono text-xs font-semibold tracking-wider text-ink-500">{p.product_code}</span>
+        ) : (
+          <span className="text-ink-300">—</span>
+        ),
+    },
+    {
       key: 'owner',
       label: 'Owner',
       render: (p) => <span className="text-ink-600">{p.owner?.full_name || '—'}</span>,

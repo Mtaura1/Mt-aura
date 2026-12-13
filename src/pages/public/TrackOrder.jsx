@@ -75,7 +75,7 @@ export default function TrackOrder() {
               <Input
                 value={orderNumber}
                 onChange={(e) => setOrderNumber(e.target.value.toUpperCase())}
-                placeholder="MTA-…"
+                placeholder="PO-MT-…"
                 className="uppercase font-mono"
               />
             </Field>

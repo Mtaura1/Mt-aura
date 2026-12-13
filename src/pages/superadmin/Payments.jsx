@@ -492,7 +492,7 @@ export default function Payments() {
         <div className="grid gap-3 p-4 sm:grid-cols-[1fr_220px]">
           <Input
             leftIcon={Search}
-            placeholder="Search order number — e.g. MTA-…"
+            placeholder="Search order number — e.g. PO-MT-…"
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
           />

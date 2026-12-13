@@ -40,7 +40,7 @@ import { marketService } from '../../services/marketService'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../context/ToastContext'
-import { slugify, generateSKU, discountPercent, colorSwatch } from '../../utils/format'
+import { slugify, generateSKU, generateProductCode, discountPercent, colorSwatch } from '../../utils/format'
 import { isRequired, isPositiveNumber, isNumber, isUrl, validateForm } from '../../utils/validate'
 import { PRODUCT_STATUSES, LOW_STOCK_THRESHOLD } from '../../constants'
 
@@ -78,6 +78,7 @@ const DEFAULT_VALUES = {
   price: '',
   compare_price: '',
   sku: '',
+  product_code: '',
   stock: '0',
   low_stock_threshold: String(LOW_STOCK_THRESHOLD),
   status: 'draft',
@@ -277,7 +278,11 @@ export default function ProductForm() {
   const adminId = profile?.role === 'admin' ? profile.id : null
   const toast = useToast()
 
-  const [values, setValues] = useState(DEFAULT_VALUES)
+  const [values, setValues] = useState(() => ({
+    ...DEFAULT_VALUES,
+    // Pre-fill a fresh 9-character item code when uploading a new product.
+    product_code: isEdit ? '' : generateProductCode(),
+  }))
   const [images, setImages] = useState([''])
   const [imgErrors, setImgErrors] = useState([null])
   const [errors, setErrors] = useState({})
@@ -313,6 +318,7 @@ export default function ProductForm() {
           price: p.price !== null && p.price !== undefined ? String(p.price) : '',
           compare_price: p.compare_price ? String(p.compare_price) : '',
           sku: p.sku || '',
+          product_code: p.product_code || '',
           stock: String(p.stock ?? 0),
           low_stock_threshold: String(p.low_stock_threshold ?? LOW_STOCK_THRESHOLD),
           status: p.status || 'draft',
@@ -417,6 +423,13 @@ export default function ProductForm() {
       if (Number(v) < 0) return 'Threshold cannot be negative.'
       return null
     },
+    product_code: (v) => {
+      if (v === '' || v === null || v === undefined) return null // DB auto-generates one
+      if (!/^[A-Za-z0-9]{9}$/.test(String(v).trim())) {
+        return 'Item code must be exactly 9 letters and/or numbers.'
+      }
+      return null
+    },
     delivery_fee: (v) => {
       if (values.delivery_fee_mode !== 'custom') return null
       if (v === '' || v === null || v === undefined) return 'Enter the custom delivery fee amount.'
@@ -501,6 +514,7 @@ export default function ProductForm() {
       price: Number(values.price),
       compare_price: values.compare_price === '' ? null : Number(values.compare_price),
       sku: values.sku.trim(),
+      product_code: values.product_code.trim().toUpperCase(),
       stock: Math.max(0, Math.floor(Number(values.stock) || 0)),
       low_stock_threshold:
         values.low_stock_threshold === '' ? LOW_STOCK_THRESHOLD : Math.max(0, Math.floor(Number(values.low_stock_threshold))),
@@ -551,6 +565,8 @@ export default function ProductForm() {
   }
 
   const discount = discountPercent(values.price, values.compare_price)
+  // Item codes are editable while uploading a product; after that, super admins only.
+  const canEditCode = !isEdit || profile?.role === 'super_admin'
 
   // ── Permission guard (belt & braces — routes already protect this page)
   if (!hasPermission(requiredPermission)) {
@@ -708,6 +724,34 @@ export default function ProductForm() {
                   <Button variant="outline" onClick={() => set('sku', generateSKU(values.name))}>
                     <Wand2 className="h-4 w-4" /> Generate
                   </Button>
+                </div>
+              </Field>
+              <Field
+                label="Item code"
+                error={errors.product_code}
+                hint={
+                  isEdit
+                    ? canEditCode
+                      ? 'Shown to customers on the product page — you have Super Admin rights, so it stays editable.'
+                      : 'Locked after creation — only a Super Admin can change this code.'
+                    : 'Shown to customers on the product page. Editable now; after creation only a Super Admin can change it.'
+                }
+              >
+                <div className="flex gap-2">
+                  <Input
+                    value={values.product_code}
+                    onChange={(e) =>
+                      set('product_code', e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 9))
+                    }
+                    placeholder="e.g. K7M2XQ94R"
+                    disabled={isEdit && !canEditCode}
+                    className="flex-1 font-mono tracking-widest disabled:cursor-not-allowed disabled:bg-ink-50 disabled:text-ink-400"
+                  />
+                  {canEditCode && (
+                    <Button variant="outline" onClick={() => set('product_code', generateProductCode())}>
+                      <Wand2 className="h-4 w-4" /> Generate
+                    </Button>
+                  )}
                 </div>
               </Field>
             </div>

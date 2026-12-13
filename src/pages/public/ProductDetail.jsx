@@ -462,6 +462,14 @@ export default function ProductDetail() {
                 </span>
               )}
               {product.sku && <span className="text-xs text-ink-400">SKU: {product.sku}</span>}
+              {product.product_code && (
+                <span
+                  className="ml-auto rounded-md bg-ink-50 px-2 py-0.5 font-mono text-[11px] font-semibold tracking-wider text-ink-400 ring-1 ring-ink-100"
+                  title="Item code"
+                >
+                  #{product.product_code}
+                </span>
+              )}
             </div>
 
             <PriceTag price={variantPrice} comparePrice={product.compare_price} size="lg" className="mt-4" />
