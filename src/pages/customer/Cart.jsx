@@ -13,7 +13,7 @@ import { useCart } from '../../context/CartContext'
 import { useToast } from '../../context/ToastContext'
 import { shopService } from '../../services/shopService'
 import { marketService } from '../../services/marketService'
-import { cn, formatPrice } from '../../utils/format'
+import { cn, formatPrice, formatVariantLabel } from '../../utils/format'
 import { isPhone, isRequired, validateForm } from '../../utils/validate'
 import { COUNTRIES, PAYMENT_METHOD_MAP } from '../../constants'
 
@@ -195,9 +195,10 @@ export default function Cart() {
       setRemoveTarget(item)
       return
     }
-    const maxStock = item.product?.stock
+    const maxStock = item.variant?.stock ?? item.product?.stock
     if (typeof maxStock === 'number' && next > maxStock) {
-      toast.warning(`Only ${maxStock} unit(s) of "${item.product?.name}" in stock.`)
+      const variantSuffix = item.variant ? ` (${formatVariantLabel(item.variant)})` : ''
+      toast.warning(`Only ${maxStock} unit(s) of "${item.product?.name}"${variantSuffix} in stock.`)
       return
     }
     updateQuantity(item.id, next)
@@ -231,7 +232,11 @@ export default function Cart() {
     const res = await shopService.createOrder({
       userId: user.id,
       address: selectedAddress,
-      items: items.map((i) => ({ product_id: i.product_id, quantity: i.quantity })),
+      items: items.map((i) => ({
+        product_id: i.product_id,
+        variant_id: i.variant_id || null,
+        quantity: i.quantity,
+      })),
       paymentMethod,
       promoCode: appliedPromo?.code || '',
     })
@@ -337,9 +342,11 @@ export default function Cart() {
           ) : (
             items.map((item) => {
               const product = item.product
-              const price = Number(product?.price) || 0
+              const price = (Number(product?.price) || 0) + Number(item.variant?.price_delta || 0)
               const lineTotal = price * (item.quantity || 0)
-              const lowStock = typeof product?.stock === 'number' && product.stock < item.quantity
+              const variantLabel = formatVariantLabel(item.variant)
+              const maxStock = item.variant?.stock ?? product?.stock
+              const lowStock = typeof maxStock === 'number' && maxStock < item.quantity
               return (
                 <Card key={item.id} className="p-4">
                   <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
@@ -370,10 +377,15 @@ export default function Cart() {
                           {product?.name || 'Product unavailable'}
                         </p>
                       )}
+                      {variantLabel && (
+                        <p className="mt-0.5 inline-flex items-center rounded-md bg-ink-100 px-2 py-0.5 text-[11px] font-semibold text-ink-600">
+                          {variantLabel}
+                        </p>
+                      )}
                       <p className="mt-0.5 text-xs text-ink-400">{formatPrice(price)} each</p>
                       <div className="mt-1 flex items-center gap-2">
-                        {lowStock && <Badge color="amber" dot>Only {product?.stock} left</Badge>}
-                        {product?.stock <= 0 && <Badge color="red" dot>Out of stock</Badge>}
+                        {lowStock && <Badge color="amber" dot>Only {maxStock} left</Badge>}
+                        {(maxStock ?? 0) <= 0 && <Badge color="red" dot>Out of stock</Badge>}
                       </div>
                     </div>
                     <div className="flex items-center gap-4">

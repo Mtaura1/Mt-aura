@@ -146,7 +146,7 @@ export default function Access() {
         entityId: selectedId,
         details: { added: toAdd, removed: toRemove },
       })
-      toast.success('Page access saved — the admin gets the new pages on their next sign-in.')
+      toast.success('Page access saved — the admin gets the new pages on their next sign-in or page refresh.')
       setSaved(new Set(granted))
     } catch (error) {
       toast.error(getErrorMessage(error))
@@ -186,7 +186,8 @@ export default function Access() {
           </p>
           <p className="mt-1 text-xs leading-relaxed text-ink-500">
             Page grants live in the <span className="font-mono text-[11px]">admin_permissions</span> table. A database trigger
-            blocks every write from other roles, and admins receive these pages in their sidebar on next sign-in.
+            blocks every write from other roles, and admins receive these pages in their sidebar on their next sign-in
+            or after refreshing the dashboard.
           </p>
         </div>
       </div>

@@ -54,6 +54,8 @@ import AdminSupport from './pages/admin/Support'
 import AdminReports from './pages/admin/Reports'
 import AdminProfile from './pages/admin/Profile'
 import AdminSettings from './pages/admin/Settings'
+import AdminReviews from './pages/admin/Reviews'
+import ErrorBoundary from './components/shared/ErrorBoundary'
 
 import SuperDashboard from './pages/superadmin/Dashboard'
 import SuperUsers from './pages/superadmin/Users'
@@ -95,6 +97,7 @@ export default function App() {
         <CartProvider>
           <WishlistProvider>
             <BrowserRouter>
+              <ErrorBoundary>
               <ScrollToTop />
               <Routes>
                 {/* ── Public storefront ─────────────────────────────── */}
@@ -257,6 +260,64 @@ export default function App() {
                       </ProtectedRoute>
                     }
                   />
+                  {/* Platform pages — visible only when the Super Admin grants
+                      the matching permission in the Page Access console. */}
+                  <Route
+                    path="/admin/categories"
+                    element={
+                      <ProtectedRoute permission="categories.manage">
+                        <SuperCategories />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/admin/payments"
+                    element={
+                      <ProtectedRoute permission="payments.manage">
+                        <SuperPayments />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/admin/refunds"
+                    element={
+                      <ProtectedRoute permission="refunds.manage">
+                        <SuperRefunds />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/admin/promotions"
+                    element={
+                      <ProtectedRoute permission="promotions.manage">
+                        <SuperPromotions />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/admin/banners"
+                    element={
+                      <ProtectedRoute permission="banners.manage">
+                        <SuperBanners />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/admin/reviews"
+                    element={
+                      <ProtectedRoute permission="reviews.moderate">
+                        <AdminReviews />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/admin/analytics"
+                    element={
+                      <ProtectedRoute permission="analytics.view">
+                        <SuperAnalytics />
+                      </ProtectedRoute>
+                    }
+                  />
                   <Route path="/admin/profile" element={<AdminProfile />} />
                   <Route path="/admin/settings" element={<AdminSettings />} />
                 </Route>
@@ -292,6 +353,7 @@ export default function App() {
                 {/* ── 404 ───────────────────────────────────────────── */}
                 <Route path="*" element={<NotFound />} />
               </Routes>
+              </ErrorBoundary>
             </BrowserRouter>
           </WishlistProvider>
         </CartProvider>

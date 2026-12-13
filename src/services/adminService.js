@@ -7,7 +7,8 @@ import { supabase, getErrorMessage } from '../lib/supabase'
  * (RLS grants them unrestricted access).
  */
 
-const PRODUCT_SELECT = '*, category:categories(id, name, slug), owner:profiles!products_created_by_fkey(full_name)'
+const PRODUCT_SELECT =
+  '*, category:categories(id, name, slug), owner:profiles!products_created_by_fkey(full_name), variants:product_variants(*, sort_order)'
 
 export const adminService = {
   // ── Dashboard stats ─────────────────────────────────────────────────────
@@ -106,6 +107,38 @@ export const adminService = {
       const { data, error } = await supabase.from('products').select(PRODUCT_SELECT).eq('id', id).single()
       if (error) throw error
       return { data }
+    } catch (error) {
+      return { error: getErrorMessage(error) }
+    }
+  },
+
+  /**
+   * Replace the full variant set of a product (color / size / material rows).
+   * Simple and predictable: delete the old rows, insert the new ones.
+   */
+  async replaceVariants(productId, variants = []) {
+    try {
+      const rows = (variants || [])
+        .map((v, i) => ({
+          product_id: productId,
+          color: String(v.color || '').trim(),
+          size: String(v.size || '').trim(),
+          material: String(v.material || '').trim(),
+          sku: String(v.sku || '').trim(),
+          price_delta: Number(v.price_delta) || 0,
+          stock: v.stock === '' || v.stock === null || v.stock === undefined ? null : Math.max(0, Math.floor(Number(v.stock))),
+          is_active: v.is_active !== false,
+          sort_order: i,
+        }))
+      // Skip rows that carry no attribute at all
+      const meaningful = rows.filter((r) => r.color || r.size || r.material || r.sku)
+      const { error: delErr } = await supabase.from('product_variants').delete().eq('product_id', productId)
+      if (delErr) throw delErr
+      if (meaningful.length > 0) {
+        const { error: insErr } = await supabase.from('product_variants').insert(meaningful)
+        if (insErr) throw insErr
+      }
+      return {}
     } catch (error) {
       return { error: getErrorMessage(error) }
     }

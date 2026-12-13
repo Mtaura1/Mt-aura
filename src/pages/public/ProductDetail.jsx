@@ -15,9 +15,12 @@ import { useCart } from '../../context/CartContext'
 import { useWishlist } from '../../context/WishlistContext'
 import { useToast } from '../../context/ToastContext'
 import { LOW_STOCK_THRESHOLD } from '../../constants'
-import { cn, clamp, initials, timeAgo, truncate } from '../../utils/format'
+import { cn, clamp, initials, timeAgo, truncate, formatVariantLabel, colorSwatch } from '../../utils/format'
 
 const FALLBACK_IMG = (seed) => `https://picsum.photos/seed/${encodeURIComponent(seed || 'mt-aura')}/640/640`
+
+/** Stable empty array so the variant hooks don't churn between renders. */
+const EMPTY_VARIANTS = []
 
 /** Thumbnail with per-image failure fallback. */
 function Thumb({ src, seed, active, onClick, index }) {
@@ -93,6 +96,8 @@ export default function ProductDetail() {
   const [adding, setAdding] = useState(false)
   const [buying, setBuying] = useState(false)
   const [tab, setTab] = useState('description')
+  // Selected variant attributes (color / size / material)
+  const [sel, setSel] = useState({ color: '', size: '', material: '' })
 
   // Review form
   const [reviewOpen, setReviewOpen] = useState(false)
@@ -109,6 +114,7 @@ export default function ProductDetail() {
     setMainImgFailed(false)
     setQty(1)
     setTab('description')
+    setSel({ color: '', size: '', material: '' })
 
     const { data, error } = await marketService.getProduct(slug)
     if (error || !data) {
@@ -125,6 +131,57 @@ export default function ProductDetail() {
   useEffect(() => {
     load()
   }, [load])
+
+  /* ── Variant selection ── */
+
+  const variantOptions = useMemo(() => product?.variants || EMPTY_VARIANTS, [product])
+  const hasVariants = variantOptions.length > 0
+  const variantGroups = useMemo(
+    () =>
+      ['color', 'size', 'material'].filter((g) =>
+        variantOptions.some((v) => String(v[g] || '').trim() !== '')
+      ),
+    [variantOptions]
+  )
+
+  const matchesSel = useCallback(
+    (v, selection) =>
+      ['color', 'size', 'material'].every((g) => {
+        const want = String(selection[g] || '').trim()
+        return want === '' || String(v[g] || '') === want
+      }),
+    []
+  )
+
+  // Preselect the first in-stock variant whenever the product changes
+  useEffect(() => {
+    if (variantOptions.length === 0) return
+    const first = variantOptions.find((v) => (v.stock ?? 1) > 0) || variantOptions[0]
+    setSel({ color: first.color || '', size: first.size || '', material: first.material || '' })
+  }, [variantOptions])
+
+  const resolvedVariant = useMemo(
+    () => variantOptions.find((v) => matchesSel(v, sel)) || null,
+    [variantOptions, sel, matchesSel]
+  )
+
+  const pickVariantAttr = (group, value) => {
+    setSel((prev) => {
+      const next = { ...prev, [group]: value }
+      let match = variantOptions.find((v) => matchesSel(v, next))
+      if (!match) {
+        // Keep the attribute the customer just picked and adopt the first
+        // compatible combination for the remaining attributes.
+        match =
+          variantOptions.find((v) => String(v[group]) === value && (v.stock ?? 1) > 0) ||
+          variantOptions.find((v) => String(v[group]) === value)
+      }
+      if (match) {
+        for (const g of ['color', 'size', 'material']) next[g] = String(match[g] || '')
+      }
+      return next
+    })
+  }
 
   if (loading) return <DetailSkeleton />
 
@@ -151,7 +208,15 @@ export default function ProductDetail() {
   const mainSrc = !mainImgFailed && images[Math.min(activeImg, Math.max(images.length - 1, 0))]
     ? images[Math.min(activeImg, images.length - 1)]
     : FALLBACK_IMG(product.slug || product.id)
-  const maxQty = Math.max(1, product.stock || 1)
+  const variantPrice = Number(product.price) + Number(resolvedVariant?.price_delta || 0)
+  const variantStock = resolvedVariant
+    ? resolvedVariant.stock ?? product.stock
+    : hasVariants
+      ? variantOptions.reduce((best, v) => Math.max(best, v.stock ?? 0), 0)
+      : product.stock
+  const selectionMissing = hasVariants && !resolvedVariant
+  const outOfStock = variantStock <= 0 || selectionMissing
+  const maxQty = Math.max(1, variantStock > 0 ? variantStock : 1)
   const reviews = product.reviews || []
   const reviewCount = product.review_count ?? reviews.length
   const wished = isInWishlist(product.id)
@@ -160,17 +225,26 @@ export default function ProductDetail() {
   /* ── Cart / wishlist actions ── */
 
   const handleAdd = async () => {
+    if (selectionMissing) {
+      toast.warning('Please select the available options first.')
+      return
+    }
     setAdding(true)
-    const result = await addToCart(product, qty)
+    const result = await addToCart(product, qty, resolvedVariant)
     setAdding(false)
-    if (result.ok) toast.success(`Added ${qty} × ${truncate(product.name, 32)} to your cart`)
+    const variantSuffix = resolvedVariant ? ` (${formatVariantLabel(resolvedVariant)})` : ''
+    if (result.ok) toast.success(`Added ${qty} × ${truncate(product.name, 32)}${variantSuffix} to your cart`)
     else if (result.error?.includes('sign in')) toast.warning(result.error, 'Sign in required')
     else toast.error(result.error || 'Could not add to cart')
   }
 
   const handleBuyNow = async () => {
+    if (selectionMissing) {
+      toast.warning('Please select the available options first.')
+      return
+    }
     setBuying(true)
-    const result = await addToCart(product, qty)
+    const result = await addToCart(product, qty, resolvedVariant)
     setBuying(false)
     if (result.ok) navigate('/cart')
     else if (result.error?.includes('sign in')) toast.warning(result.error, 'Sign in required')
@@ -313,24 +387,85 @@ export default function ProductDetail() {
               {product.sku && <span className="text-xs text-ink-400">SKU: {product.sku}</span>}
             </div>
 
-            <PriceTag price={product.price} comparePrice={product.compare_price} size="lg" className="mt-4" />
+            <PriceTag price={variantPrice} comparePrice={product.compare_price} size="lg" className="mt-4" />
+
+            {/* Variant selector — color / size / material */}
+            {hasVariants && variantGroups.length > 0 && (
+              <div className="mt-5 space-y-4">
+                {variantGroups.map((group) => {
+                  const values = [...new Set(variantOptions.map((v) => String(v[group] || '').trim()).filter(Boolean))]
+                  if (values.length === 0) return null
+                  const groupLabel = group === 'color' ? 'Color' : group === 'size' ? 'Size' : 'Material'
+                  return (
+                    <div key={group}>
+                      <p className="mb-2 text-[11px] font-bold uppercase tracking-[0.14em] text-ink-400">
+                        {groupLabel}
+                        {sel[group] && (
+                          <span className="ml-1.5 font-semibold normal-case tracking-normal text-ink-700">
+                            · {sel[group]}
+                          </span>
+                        )}
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        {values.map((value) => {
+                          const isSelected = String(sel[group] || '') === value
+                          const inStock = variantOptions.some(
+                            (v) => String(v[group] || '').trim() === value && (v.stock ?? 1) > 0
+                          )
+                          const swatch = group === 'color' ? colorSwatch(value) : null
+                          return (
+                            <button
+                              key={value}
+                              type="button"
+                              onClick={() => pickVariantAttr(group, value)}
+                              disabled={!inStock}
+                              aria-pressed={isSelected}
+                              className={cn(
+                                'group flex items-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-semibold transition-all duration-200 active:scale-95',
+                                isSelected
+                                  ? 'border-primary-600 bg-primary-600 text-white shadow-pop'
+                                  : 'border-ink-200 bg-white text-ink-700 hover:border-primary-400 hover:text-primary-700',
+                                !inStock && 'cursor-not-allowed border-dashed opacity-40 line-through',
+                                !inStock && !isSelected && 'text-ink-300'
+                              )}
+                            >
+                              {swatch && (
+                                <span
+                                  className="h-4 w-4 rounded-full border border-ink-900/10 shadow-inner"
+                                  style={{ backgroundColor: swatch }}
+                                  aria-hidden="true"
+                                />
+                              )}
+                              {value}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  )
+                })}
+                {resolvedVariant?.sku && (
+                  <p className="text-xs text-ink-400">Option SKU: {resolvedVariant.sku}</p>
+                )}
+              </div>
+            )}
 
             {/* Stock status */}
             <div className="mt-4">
-              {product.stock > 0 ? (
-                product.stock <= LOW_STOCK_THRESHOLD ? (
-                  <p className="flex items-center gap-1.5 text-sm font-semibold text-amber-600">
-                    <Zap className="h-4 w-4 fill-amber-500 text-amber-500" />
-                    Low stock — only {product.stock} left. Order soon!
-                  </p>
-                ) : (
-                  <p className="flex items-center gap-1.5 text-sm font-semibold text-emerald-600">
-                    <BadgeCheck className="h-4 w-4" />
-                    In stock: {product.stock} available
-                  </p>
-                )
-              ) : (
+              {outOfStock && !selectionMissing ? (
                 <Badge color="red" dot>Currently out of stock — check back soon</Badge>
+              ) : selectionMissing ? (
+                <p className="text-sm font-semibold text-amber-600">Please select an available option above.</p>
+              ) : variantStock > 0 && variantStock <= LOW_STOCK_THRESHOLD ? (
+                <p className="flex items-center gap-1.5 text-sm font-semibold text-amber-600">
+                  <Zap className="h-4 w-4 fill-amber-500 text-amber-500" />
+                  Low stock — only {variantStock} left. Order soon!
+                </p>
+              ) : (
+                <p className="flex items-center gap-1.5 text-sm font-semibold text-emerald-600">
+                  <BadgeCheck className="h-4 w-4" />
+                  In stock: {variantStock} available
+                </p>
               )}
             </div>
 
@@ -374,18 +509,18 @@ export default function ProductDetail() {
                 size="lg"
                 onClick={handleAdd}
                 loading={adding}
-                disabled={product.stock <= 0}
+                disabled={outOfStock}
                 className="min-w-[180px] flex-1 sm:flex-none"
               >
                 <ShoppingCart className="h-4.5 w-4.5 h-[18px] w-[18px]" />
-                {product.stock <= 0 ? 'Out of stock' : 'Add to cart'}
+                {outOfStock ? (selectionMissing ? 'Select an option' : 'Out of stock') : 'Add to cart'}
               </Button>
               <Button
                 size="lg"
                 variant="secondary"
                 onClick={handleBuyNow}
                 loading={buying}
-                disabled={product.stock <= 0}
+                disabled={outOfStock}
                 className="min-w-[140px] flex-1 sm:flex-none"
               >
                 Buy now

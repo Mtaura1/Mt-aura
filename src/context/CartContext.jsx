@@ -25,10 +25,11 @@ export function CartProvider({ children }) {
   }, [refreshCart])
 
   const addToCart = useCallback(
-    async (product, quantity = 1) => {
+    async (product, quantity = 1, variant = null) => {
       if (!user) return { ok: false, error: 'Please sign in to start shopping.' }
-      if (product?.stock <= 0) return { ok: false, error: 'This item is out of stock.' }
-      const result = await shopService.addToCart(user.id, product.id, quantity)
+      const availableStock = variant?.stock ?? product?.stock
+      if (availableStock <= 0) return { ok: false, error: 'This item is out of stock.' }
+      const result = await shopService.addToCart(user.id, product.id, quantity, variant?.id || null)
       if (result.error) return { ok: false, error: result.error }
       await refreshCart()
       return { ok: true }
@@ -63,7 +64,12 @@ export function CartProvider({ children }) {
 
   const count = useMemo(() => items.reduce((sum, i) => sum + (i.quantity || 0), 0), [items])
   const subtotal = useMemo(
-    () => items.reduce((sum, i) => sum + (i.product?.price || 0) * (i.quantity || 0), 0),
+    () =>
+      items.reduce(
+        (sum, i) =>
+          sum + ((Number(i.product?.price) || 0) + Number(i.variant?.price_delta || 0)) * (i.quantity || 0),
+        0
+      ),
     [items]
   )
 

@@ -75,7 +75,9 @@ export const marketService = {
     try {
       const { data, error } = await supabase
         .from('products')
-        .select(`${productSelect()}, reviews(*, author:profiles(full_name, avatar_url))`)
+        .select(
+          `${productSelect()}, variants:product_variants(*), reviews(*, author:profiles(full_name, avatar_url))`
+        )
         .eq('slug', slug)
         .eq('status', 'active')
         .single()
@@ -83,7 +85,15 @@ export const marketService = {
       const reviews = (data.reviews || [])
         .filter((r) => r.status === 'approved')
         .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
-      return { data: { ...data, reviews } }
+      const variants = (data.variants || [])
+        .filter((v) => v.is_active !== false)
+        .sort(
+          (a, b) =>
+            (a.sort_order ?? 0) - (b.sort_order ?? 0) ||
+            String(a.color).localeCompare(String(b.color)) ||
+            String(a.size).localeCompare(String(b.size))
+        )
+      return { data: { ...data, reviews, variants } }
     } catch (error) {
       return { error: getErrorMessage(error) }
     }

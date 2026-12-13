@@ -1,5 +1,5 @@
 import { supabase, getErrorMessage } from '../lib/supabase'
-import { generateOrderNumber } from '../utils/format'
+import { generateOrderNumber, formatVariantLabel } from '../utils/format'
 import { marketService } from './marketService'
 
 const FALLBACK_SETTINGS = { shipping_fee: 250, free_shipping_threshold: 5000, tax_rate: 5 }
@@ -15,7 +15,9 @@ export const shopService = {
     try {
       const { data, error } = await supabase
         .from('cart_items')
-        .select('*, product:products(*, category:categories(id, name, slug))')
+        .select(
+          '*, variant:product_variants(*), product:products(*, category:categories(id, name, slug))'
+        )
         .eq('user_id', userId)
         .order('created_at', { ascending: true })
       if (error) throw error
@@ -25,15 +27,23 @@ export const shopService = {
     }
   },
 
-  async addToCart(userId, productId, quantity = 1) {
+  /**
+   * Add a product (optionally one specific variant) to the cart.
+   * A cart line is one product + one variant — two colors of the same
+   * product are two separate lines that merge independently.
+   */
+  async addToCart(userId, productId, quantity = 1, variantId = null) {
     try {
-      // Merge with an existing line for the same product
-      const { data: existing } = await supabase
+      // Merge with an existing line for the same product + variant
+      let matchQuery = supabase
         .from('cart_items')
         .select('id, quantity')
         .eq('user_id', userId)
         .eq('product_id', productId)
-        .maybeSingle()
+      matchQuery = variantId
+        ? matchQuery.eq('variant_id', variantId)
+        : matchQuery.is('variant_id', null)
+      const { data: existing } = await matchQuery.maybeSingle()
 
       if (existing) {
         const { error } = await supabase
@@ -45,6 +55,7 @@ export const shopService = {
         const { error } = await supabase.from('cart_items').insert({
           user_id: userId,
           product_id: productId,
+          variant_id: variantId || null,
           quantity,
         })
         if (error) throw error
@@ -164,38 +175,62 @@ export const shopService = {
   // ── Orders ──────────────────────────────────────────────────────────────
   /**
    * Place an order from explicit line items.
-   * items: [{ product_id, quantity }]
+   * items: [{ product_id, quantity, variant_id? }]
    */
   async createOrder({ userId, address, items, paymentMethod = 'cash_on_delivery', promoCode = '' }) {
     try {
       if (!Array.isArray(items) || items.length === 0) return { error: 'Your cart is empty.' }
 
       // Re-read prices/stock from the database (never trust the client)
-      const ids = items.map((i) => i.product_id)
+      const ids = [...new Set(items.map((i) => i.product_id))]
       const { data: products, error: pErr } = await supabase.from('products').select('id, name, price, stock, sku').in('id', ids)
       if (pErr) throw pErr
       const productMap = new Map((products || []).map((p) => [p.id, p]))
+
+      // Variants referenced by the cart lines (price delta + per-variant stock)
+      const variantIds = [...new Set(items.map((i) => i.variant_id).filter(Boolean))]
+      let variantMap = new Map()
+      if (variantIds.length > 0) {
+        const { data: variants, error: vErr } = await supabase
+          .from('product_variants')
+          .select('id, product_id, color, size, material, sku, price_delta, stock, is_active')
+          .in('id', variantIds)
+        if (vErr) throw vErr
+        variantMap = new Map((variants || []).filter((v) => v.is_active !== false).map((v) => [v.id, v]))
+      }
 
       const lines = []
       let subtotal = 0
       for (const item of items) {
         const product = productMap.get(item.product_id)
         if (!product) return { error: 'A product in your cart is no longer available.' }
-        const qty = Math.max(1, Math.floor(item.quantity))
-        if (product.stock < qty) {
-          return { error: `"${product.name}" only has ${product.stock} unit(s) left. Please update your cart.` }
+        const variant = item.variant_id ? variantMap.get(item.variant_id) : null
+        if (item.variant_id && (!variant || variant.product_id !== product.id)) {
+          return { error: `"${product.name}" is no longer available in the selected option. Please update your cart.` }
         }
-        const lineTotal = Number(product.price) * qty
+        const qty = Math.max(1, Math.floor(item.quantity))
+        const availableStock = variant?.stock ?? product.stock
+        if (availableStock < qty) {
+          const label = variant ? ` (${formatVariantLabel(variant)})` : ''
+          return {
+            error: `"${product.name}"${label} only has ${availableStock} unit(s) left. Please update your cart.`,
+          }
+        }
+        const unitPrice = Number(product.price) + Number(variant?.price_delta || 0)
+        const lineTotal = unitPrice * qty
         subtotal += lineTotal
         lines.push({
           product_id: product.id,
+          variant_id: variant?.id || null,
+          variant_label: formatVariantLabel(variant),
           product_name: product.name,
-          product_sku: product.sku || '',
-          unit_price: Number(product.price),
+          product_sku: variant?.sku || product.sku || '',
+          unit_price: unitPrice,
           quantity: qty,
           subtotal: lineTotal,
         })
       }
+      subtotal = Number(subtotal.toFixed(2))
 
       // Platform settings for shipping/tax
       const { data: settings } = await marketService.getSiteSettings()

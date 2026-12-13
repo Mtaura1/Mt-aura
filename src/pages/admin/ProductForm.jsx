@@ -14,6 +14,7 @@ import {
   Wand2,
   BadgePercent,
   PackageSearch,
+  Palette,
 } from 'lucide-react'
 import {
   Card,
@@ -34,7 +35,7 @@ import { adminService } from '../../services/adminService'
 import { marketService } from '../../services/marketService'
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../context/ToastContext'
-import { slugify, generateSKU, discountPercent } from '../../utils/format'
+import { slugify, generateSKU, discountPercent, colorSwatch } from '../../utils/format'
 import { isRequired, isPositiveNumber, isNumber, isUrl, validateForm } from '../../utils/validate'
 import { PRODUCT_STATUSES, LOW_STOCK_THRESHOLD } from '../../constants'
 
@@ -68,6 +69,18 @@ function SectionTitle({ icon: Icon, title, subtitle }) {
   )
 }
 
+/** One editable variant row in the form. */
+const EMPTY_VARIANT = () => ({
+  key: `v-${Math.random().toString(36).slice(2, 9)}`,
+  color: '',
+  size: '',
+  material: '',
+  sku: '',
+  price_delta: '0',
+  stock: '',
+  is_active: true,
+})
+
 /** Create + edit product form for admins (route /admin/products/new and /admin/products/:id/edit). */
 export default function ProductForm() {
   const { id } = useParams()
@@ -81,6 +94,7 @@ export default function ProductForm() {
   const [images, setImages] = useState([''])
   const [imgErrors, setImgErrors] = useState([null])
   const [errors, setErrors] = useState({})
+  const [variants, setVariants] = useState([])
   const [categories, setCategories] = useState([])
   const [loading, setLoading] = useState(isEdit)
   const [notFound, setNotFound] = useState(false)
@@ -119,6 +133,20 @@ export default function ProductForm() {
         })
         setImages(p.images?.length ? p.images : [''])
         setImgErrors((p.images?.length ? p.images : ['']).map(() => null))
+        setVariants(
+          (p.variants || [])
+            .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
+            .map((v) => ({
+              key: v.id,
+              color: v.color || '',
+              size: v.size || '',
+              material: v.material || '',
+              sku: v.sku || '',
+              price_delta: v.price_delta !== null && v.price_delta !== undefined ? String(v.price_delta) : '0',
+              stock: v.stock === null || v.stock === undefined ? '' : String(v.stock),
+              is_active: v.is_active !== false,
+            }))
+        )
         setSlugTouched(true) // keep the existing slug untouched
       }
       setLoading(false)
@@ -151,6 +179,23 @@ export default function ProductForm() {
     setImages((prev) => prev.filter((_, i) => i !== index))
     setImgErrors((prev) => prev.filter((_, i) => i !== index))
   }
+
+  /* ── Variant rows ── */
+
+  const addVariant = () => setVariants((prev) => [...prev, EMPTY_VARIANT()])
+
+  const removeVariant = (key) => setVariants((prev) => prev.filter((v) => v.key !== key))
+
+  const updateVariant = (key, field, value) =>
+    setVariants((prev) => prev.map((v) => (v.key === key ? { ...v, [field]: value } : v)))
+
+  const duplicateVariant = (key) =>
+    setVariants((prev) => {
+      const idx = prev.findIndex((v) => v.key === key)
+      if (idx < 0) return prev
+      const copy = { ...prev[idx], key: EMPTY_VARIANT().key }
+      return [...prev.slice(0, idx + 1), copy, ...prev.slice(idx + 1)]
+    })
 
   const validationRules = {
     name: (v) => isRequired(v, 'Product name'),
@@ -185,11 +230,40 @@ export default function ProductForm() {
     const errs = validateForm(values, validationRules)
     const imageErrs = images.map((url) => (url.trim() ? isUrl(url, 'Image URL') : null))
     if (imageErrs.some(Boolean)) errs.images = 'Fix the highlighted image URLs below.'
+
+    // Validate variant rows
+    for (const v of variants) {
+      const delta = Number(v.price_delta)
+      if (v.price_delta !== '' && (Number.isNaN(delta) || delta < 0)) {
+        errs.variants = 'Variant price additions must be 0 or more.'
+        break
+      }
+      if (v.stock !== '' && (!Number.isInteger(Number(v.stock)) || Number(v.stock) < 0)) {
+        errs.variants = 'Variant stock must be a whole number of 0 or more (or empty to share the product stock).'
+        break
+      }
+    }
+
     setErrors(errs)
     setImgErrors(imageErrs)
     if (Object.keys(errs).length > 0) {
       toast.error('Please fix the highlighted fields before saving.')
       return
+    }
+
+    // Drop rows with no attributes and merge duplicate combinations
+    const cleaned = variants.filter(
+      (v) => String(v.color).trim() || String(v.size).trim() || String(v.material).trim() || String(v.sku).trim()
+    )
+    const seen = new Set()
+    const deduped = cleaned.filter((v) => {
+      const combo = `${String(v.color).trim()}|${String(v.size).trim()}|${String(v.material).trim()}`
+      if (seen.has(combo)) return false
+      seen.add(combo)
+      return true
+    })
+    if (deduped.length !== cleaned.length) {
+      toast.info('Duplicate color/size/material combinations were merged.')
     }
 
     const payload = {
@@ -212,13 +286,29 @@ export default function ProductForm() {
     const res = isEdit
       ? await adminService.updateProduct(id, payload)
       : await adminService.createProduct({ adminId, values: payload })
-    setSaving(false)
 
     if (res.error) {
+      setSaving(false)
       toast.error(res.error)
       return
     }
-    toast.success(isEdit ? 'Product updated successfully.' : 'Product created successfully.')
+
+    const productId = res.data?.id || id
+    if (productId) {
+      const vRes = await adminService.replaceVariants(productId, deduped)
+      if (vRes.error) {
+        setSaving(false)
+        toast.error(`Product saved, but variants failed: ${vRes.error}`)
+        return
+      }
+    }
+
+    setSaving(false)
+    toast.success(
+      isEdit
+        ? `Product updated successfully.${deduped.length ? ` ${deduped.length} option(s) saved.` : ''}`
+        : `Product created successfully.${deduped.length ? ` ${deduped.length} option(s) added.` : ''}`
+    )
     navigate('/admin/products')
   }
 
@@ -427,6 +517,116 @@ export default function ProductForm() {
                   />
                 </div>
               </div>
+            </div>
+          </Card>
+
+          {/* Variants */}
+          <Card>
+            <CardHeader
+              title="Variants"
+              subtitle="Color, size & material options customers pick from — each with its own price and stock"
+              action={<Badge color="indigo">{variants.length} option(s)</Badge>}
+            />
+            <div className="space-y-4 p-5">
+              <SectionTitle icon={Palette} title="Options & variations" subtitle="Leave stock empty to share the product's stock counter" />
+
+              {errors.variants && <p className="text-xs font-medium text-red-600">{errors.variants}</p>}
+
+              {variants.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-ink-200 p-5 text-center">
+                  <p className="text-sm font-semibold text-ink-600">No variants yet</p>
+                  <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-ink-400">
+                    Add rows like "Black / L / Cotton" with an optional extra price and per-option stock. Customers
+                    choose from stylish chips on the product page and the choice is printed on the order and receipt.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {variants.map((v, i) => (
+                    <div key={v.key} className="rounded-xl border border-ink-100 p-3">
+                      <div className="mb-2 flex items-center justify-between">
+                        <p className="text-[11px] font-bold uppercase tracking-wide text-ink-400">Option {i + 1}</p>
+                        <div className="flex items-center gap-1">
+                          <Button variant="ghost" size="sm" onClick={() => duplicateVariant(v.key)}>
+                            Duplicate
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="text-red-500 hover:bg-red-50 hover:text-red-600"
+                            onClick={() => removeVariant(v.key)}
+                            aria-label={`Remove option ${i + 1}`}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      </div>
+                      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+                        <Field label="Color">
+                          <div className="flex items-center gap-2">
+                            {colorSwatch(v.color) && (
+                              <span
+                                className="h-6 w-6 shrink-0 rounded-full border border-ink-200"
+                                style={{ backgroundColor: colorSwatch(v.color) }}
+                              />
+                            )}
+                            <Input
+                              value={v.color}
+                              onChange={(e) => updateVariant(v.key, 'color', e.target.value)}
+                              placeholder="Black"
+                            />
+                          </div>
+                        </Field>
+                        <Field label="Size">
+                          <Input
+                            value={v.size}
+                            onChange={(e) => updateVariant(v.key, 'size', e.target.value)}
+                            placeholder="L / 42 / XL"
+                          />
+                        </Field>
+                        <Field label="Material">
+                          <Input
+                            value={v.material}
+                            onChange={(e) => updateVariant(v.key, 'material', e.target.value)}
+                            placeholder="Cotton"
+                          />
+                        </Field>
+                        <Field label="Price + (PKR)" hint="Added to the product price">
+                          <Input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={v.price_delta}
+                            onChange={(e) => updateVariant(v.key, 'price_delta', e.target.value)}
+                            placeholder="0"
+                          />
+                        </Field>
+                        <Field label="Stock" hint="Empty = share product stock">
+                          <Input
+                            type="number"
+                            min="0"
+                            step="1"
+                            value={v.stock}
+                            onChange={(e) => updateVariant(v.key, 'stock', e.target.value)}
+                            placeholder="same"
+                          />
+                        </Field>
+                        <Field label="SKU">
+                          <Input
+                            value={v.sku}
+                            onChange={(e) => updateVariant(v.key, 'sku', e.target.value)}
+                            placeholder="Optional"
+                          />
+                        </Field>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <Button variant="outline" size="sm" onClick={addVariant}>
+                <Plus className="h-4 w-4" /> Add option
+              </Button>
             </div>
           </Card>
 

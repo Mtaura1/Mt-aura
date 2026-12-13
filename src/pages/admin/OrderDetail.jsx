@@ -273,6 +273,11 @@ export default function OrderDetail() {
                     )}
                     <div className="min-w-0 flex-1">
                       {nameEl}
+                      {item.variant_label && (
+                        <p className="mt-0.5 inline-flex items-center rounded-md bg-admin-softer px-2 py-0.5 text-[11px] font-semibold text-admin-dark">
+                          {item.variant_label}
+                        </p>
+                      )}
                       <p className="mt-0.5 text-xs text-ink-400">SKU {item.product_sku || '—'}</p>
                       <p className="mt-0.5 text-xs text-ink-500">
                         {item.quantity} × {formatPrice(item.unit_price)}

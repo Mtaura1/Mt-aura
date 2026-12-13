@@ -107,6 +107,60 @@ export function generateSKU(name) {
   return `${base}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`
 }
 
+/**
+ * Human-readable variant label from a product_variants row
+ * (or from an order_items variant_label snapshot passthrough).
+ * e.g. { color: 'Black', size: 'L' } → "Color: Black · Size: L"
+ */
+export function formatVariantLabel(variant) {
+  if (!variant || typeof variant !== 'object') return ''
+  const parts = [
+    variant.color && `Color: ${variant.color}`,
+    variant.size && `Size: ${variant.size}`,
+    variant.material && `Material: ${variant.material}`,
+  ].filter(Boolean)
+  return parts.join(' · ')
+}
+
+/** Common color swatches for the variant picker (hex by lowercase name). */
+export const COLOR_SWATCHES = {
+  black: '#111827',
+  white: '#ffffff',
+  ivory: '#fffff0',
+  grey: '#9ca3af',
+  gray: '#9ca3af',
+  silver: '#c0c0c0',
+  red: '#dc2626',
+  maroon: '#7f1d1d',
+  pink: '#ec4899',
+  rose: '#f43f5e',
+  orange: '#f97316',
+  rust: '#b7410e',
+  yellow: '#eab308',
+  gold: '#d4af37',
+  mustard: '#c49a2c',
+  green: '#16a34a',
+  olive: '#6b7280',
+  emerald: '#059669',
+  mint: '#6ee7b7',
+  teal: '#0d9488',
+  sky: '#0ea5e9',
+  blue: '#2563eb',
+  navy: '#1e3a8a',
+  tealish: '#14b8a6',
+  purple: '#7c3aed',
+  lavender: '#c4b5fd',
+  brown: '#92400e',
+  tan: '#d2b48c',
+  beige: '#e5d5b0',
+  cream: '#fff8e7',
+  khaki: '#bda15d',
+}
+
+export function colorSwatch(name) {
+  return COLOR_SWATCHES[String(name || '').trim().toLowerCase()] || null
+}
+
 export function clamp(value, min, max) {
   return Math.min(Math.max(value, min), max)
 }

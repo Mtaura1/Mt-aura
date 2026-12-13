@@ -562,6 +562,11 @@ export default function OrderDetail() {
                   ) : (
                     <p className="text-sm font-bold text-ink-800">{item.product_name}</p>
                   )}
+                  {item.variant_label && (
+                    <p className="mt-0.5 inline-flex items-center rounded-md bg-customer-softer px-2 py-0.5 text-[11px] font-semibold text-customer-dark">
+                      {item.variant_label}
+                    </p>
+                  )}
                   <p className="mt-0.5 text-xs text-ink-400">
                     {item.quantity} × {formatPrice(item.unit_price)}
                   </p>

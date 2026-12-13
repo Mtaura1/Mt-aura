@@ -57,6 +57,7 @@ begin;
 
 drop table if exists
   public.subscribers, public.audit_logs, public.admin_permissions, public.role_permissions,
+  public.support_coupons, public.product_variants,
   public.permissions, public.roles, public.platform_settings, public.settings,
   public.promotions, public.banners, public.notifications, public.support_messages,
   public.support_tickets, public.order_status_history, public.refunds, public.payments,
@@ -184,14 +185,35 @@ create table public.products (
 );
 
 -- ── Shopping ────────────────────────────────────────────────────────────────
+-- Optional per-product variants (color / size / material). Orders and cart
+-- lines reference a variant id and keep a human-readable label snapshot.
+create table public.product_variants (
+  id          uuid primary key default gen_random_uuid(),
+  product_id  uuid not null references public.products(id) on delete cascade,
+  color       text not null default '',
+  size        text not null default '',
+  material    text not null default '',
+  sku         text not null default '',
+  price_delta numeric(12,2) not null default 0,
+  stock       integer check (stock is null or stock >= 0),
+  is_active   boolean not null default true,
+  sort_order  integer not null default 0,
+  created_at  timestamptz not null default now(),
+  unique (product_id, color, size, material)
+);
+
 create table public.cart_items (
   id         uuid primary key default gen_random_uuid(),
   user_id    uuid not null references public.profiles(id) on delete cascade,
   product_id uuid not null references public.products(id) on delete cascade,
+  variant_id uuid references public.product_variants(id) on delete cascade,
   quantity   integer not null default 1 check (quantity > 0),
-  created_at timestamptz not null default now(),
-  unique (user_id, product_id)
+  created_at timestamptz not null default now()
 );
+
+-- One cart line per product + variant (empty uuid = no variant selected).
+create unique index cart_items_user_product_variant_key
+  on public.cart_items (user_id, product_id, coalesce(variant_id, '00000000-0000-0000-0000-000000000000'::uuid));
 
 create table public.wishlist_items (
   id         uuid primary key default gen_random_uuid(),
@@ -228,14 +250,16 @@ create table public.orders (
 );
 
 create table public.order_items (
-  id           uuid primary key default gen_random_uuid(),
-  order_id     uuid not null references public.orders(id) on delete cascade,
-  product_id   uuid references public.products(id) on delete set null,
-  product_name text not null,
-  product_sku  text default '',
-  unit_price   numeric(12,2) not null,
-  quantity     integer not null check (quantity > 0),
-  subtotal     numeric(12,2) not null
+  id            uuid primary key default gen_random_uuid(),
+  order_id      uuid not null references public.orders(id) on delete cascade,
+  product_id    uuid references public.products(id) on delete set null,
+  variant_id    uuid references public.product_variants(id) on delete set null,
+  variant_label text not null default '',
+  product_name  text not null,
+  product_sku   text default '',
+  unit_price    numeric(12,2) not null,
+  quantity      integer not null check (quantity > 0),
+  subtotal      numeric(12,2) not null
 );
 
 create table public.order_status_history (
@@ -315,6 +339,7 @@ create table public.support_tickets (
   status      text not null default 'open'
               check (status in ('open','in_progress','resolved','closed')),
   assigned_to uuid references public.profiles(id) on delete set null,
+  order_id    uuid references public.orders(id) on delete set null,
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now()
 );
@@ -326,6 +351,25 @@ create table public.support_messages (
   message        text not null,
   attachment_url text,
   is_staff       boolean not null default false,
+  created_at     timestamptz not null default now()
+);
+
+-- Single-use goodwill coupons issued by the support team from a ticket.
+create table public.support_coupons (
+  id             uuid primary key default gen_random_uuid(),
+  code           text unique not null,
+  user_id        uuid not null references public.profiles(id) on delete cascade,
+  order_id       uuid references public.orders(id) on delete set null,
+  ticket_id      uuid references public.support_tickets(id) on delete set null,
+  discount_type  text not null default 'fixed'
+                 check (discount_type in ('fixed', 'percentage')),
+  discount_value numeric(12,2) not null default 0 check (discount_value >= 0),
+  min_subtotal   numeric(12,2) not null default 0 check (min_subtotal >= 0),
+  expires_at     timestamptz not null default now() + interval '14 days',
+  used_at        timestamptz,
+  used_order_id  uuid references public.orders(id) on delete set null,
+  note           text default '',
+  created_by     uuid references public.profiles(id) on delete set null,
   created_at     timestamptz not null default now()
 );
 
@@ -407,6 +451,8 @@ create table public.subscribers (
 -- 02 · INDEXES
 -- ============================================================================
 
+create index product_variants_product_idx on public.product_variants(product_id);
+create index order_items_variant_idx      on public.order_items(variant_id);
 create index products_status_idx         on public.products(status);
 create index products_category_idx       on public.products(category_id);
 create index products_created_by_idx     on public.products(created_by);
@@ -424,6 +470,10 @@ create index returns_order_idx           on public.return_requests(order_id);
 create index reviews_product_idx         on public.reviews(product_id);
 create index reviews_user_idx            on public.reviews(user_id);
 create index tickets_user_idx            on public.support_tickets(user_id);
+create index support_tickets_order_idx    on public.support_tickets(order_id);
+create index support_coupons_user_idx     on public.support_coupons(user_id);
+create index support_coupons_order_idx    on public.support_coupons(order_id);
+create index support_coupons_ticket_idx   on public.support_coupons(ticket_id);
 create index ticket_messages_idx         on public.support_messages(ticket_id);
 create index notifications_user_idx      on public.notifications(user_id);
 create index wishlist_user_idx           on public.wishlist_items(user_id);
@@ -462,6 +512,82 @@ as $$
     where id = auth.uid() and role in ('admin', 'super_admin') and status = 'active'
   );
 $$;
+
+-- Single-use goodwill coupon redemption — atomic, secure, single use.
+-- Returns the discount amount in PKR.
+create or replace function public.redeem_support_coupon(
+  p_code     text,
+  p_user_id  uuid,
+  p_subtotal numeric
+)
+returns numeric
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_coupon   public.support_coupons%rowtype;
+  v_discount numeric;
+begin
+  select *
+    into v_coupon
+    from public.support_coupons
+   where code = upper(btrim(coalesce(p_code, '')))
+     and user_id = p_user_id
+   limit 1
+   for update;
+
+  if not found then
+    raise exception 'This coupon code is not valid for your account.';
+  end if;
+
+  if v_coupon.used_at is not null then
+    raise exception 'This coupon has already been used.';
+  end if;
+
+  if v_coupon.expires_at is not null and v_coupon.expires_at < now() then
+    raise exception 'This coupon has expired.';
+  end if;
+
+  if coalesce(p_subtotal, 0) < v_coupon.min_subtotal then
+    raise exception 'This coupon requires a minimum subtotal of Rs %.', v_coupon.min_subtotal;
+  end if;
+
+  v_discount :=
+    case
+      when v_coupon.discount_type = 'percentage'
+        then least(round(coalesce(p_subtotal, 0) * v_coupon.discount_value / 100.0, 2), coalesce(p_subtotal, 0))
+      else least(v_coupon.discount_value, coalesce(p_subtotal, 0))
+    end;
+
+  v_discount := greatest(v_discount, 0);
+
+  update public.support_coupons
+     set used_at      = now(),
+         used_order_id = null
+   where id = v_coupon.id;
+
+  return v_discount;
+end;
+$$;
+
+grant execute on function public.redeem_support_coupon(text, uuid, numeric) to authenticated;
+
+-- Record which order consumed the coupon (best effort from the app).
+create or replace function public.mark_support_coupon_used(p_code text, p_order_id uuid)
+returns void
+language sql
+security definer
+set search_path = public
+as $$
+  update public.support_coupons
+     set used_order_id = p_order_id
+   where code = upper(btrim(p_code))
+     and used_at is not null
+     and used_order_id is null;
+$$;
+
+grant execute on function public.mark_support_coupon_used(text, uuid) to authenticated;
 
 -- Seed an email identity row for a user created directly in SQL.
 -- Supabase changed the auth.identities layout over time:
@@ -1093,6 +1219,8 @@ alter table public.refunds             enable row level security;
 alter table public.reviews             enable row level security;
 alter table public.support_tickets     enable row level security;
 alter table public.support_messages    enable row level security;
+alter table public.support_coupons     enable row level security;
+alter table public.product_variants    enable row level security;
 alter table public.notifications       enable row level security;
 alter table public.banners             enable row level security;
 alter table public.promotions          enable row level security;
@@ -1333,6 +1461,29 @@ create policy admin_permissions_select on public.admin_permissions
   for select using (admin_id = auth.uid() or public.is_super_admin());
 create policy admin_permissions_write_super on public.admin_permissions
   for all using (public.is_super_admin()) with check (public.is_super_admin());
+
+-- ── product_variants (variants of published products are public) ────────────
+create policy product_variants_select on public.product_variants
+  for select using (
+    public.is_staff()
+    or exists (
+      select 1 from public.products p
+       where p.id = product_id and p.status = 'active'
+    )
+  );
+create policy product_variants_write_staff on public.product_variants
+  for all using (public.is_staff()) with check (public.is_staff());
+
+-- ── support_coupons (customer sees own; staff see all; staff issue) ─────────
+create policy support_coupons_select on public.support_coupons
+  for select using (
+    auth.uid() = user_id
+    or public.is_staff()
+  );
+create policy support_coupons_insert_staff on public.support_coupons
+  for insert with check (public.is_staff());
+create policy support_coupons_update_staff on public.support_coupons
+  for update using (public.is_staff()) with check (public.is_staff());
 
 -- ── audit_logs (staff write; super admin reads) ─────────────────────────────
 create policy audit_insert_staff on public.audit_logs
