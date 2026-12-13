@@ -115,6 +115,8 @@ export const adminService = {
   /**
    * Replace the full variant set of a product (color / size / material rows).
    * Simple and predictable: delete the old rows, insert the new ones.
+   * Each row may carry its own image_url — the storefront swaps to that
+   * photo when the customer picks the option (e.g. the color).
    */
   async replaceVariants(productId, variants = []) {
     try {
@@ -127,6 +129,7 @@ export const adminService = {
           sku: String(v.sku || '').trim(),
           price_delta: Number(v.price_delta) || 0,
           stock: v.stock === '' || v.stock === null || v.stock === undefined ? null : Math.max(0, Math.floor(Number(v.stock))),
+          image_url: String(v.image_url || '').trim() || null,
           is_active: v.is_active !== false,
           sort_order: i,
         }))

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
   Save,
@@ -7,7 +7,9 @@ import {
   DollarSign,
   Boxes,
   Image as ImageIcon,
+  ImagePlus,
   Link2,
+  Loader2,
   Trash2,
   Plus,
   Lock,
@@ -33,6 +35,7 @@ import {
 } from '../../components/ui'
 import { adminService } from '../../services/adminService'
 import { marketService } from '../../services/marketService'
+import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../context/ToastContext'
 import { slugify, generateSKU, discountPercent, colorSwatch } from '../../utils/format'
@@ -78,8 +81,160 @@ const EMPTY_VARIANT = () => ({
   sku: '',
   price_delta: '0',
   stock: '',
+  image_url: '',
   is_active: true,
 })
+
+/**
+ * Per-variant photo picker — the storefront shows this picture when the
+ * customer picks that option (e.g. the chosen color).
+ *
+ * Upload goes to the public "product-images" bucket under <slug>/variants/;
+ * admins can also paste an external URL or reuse one of the product photos.
+ */
+function VariantImagePicker({ value, onChange, folder, productImages = [] }) {
+  const inputRef = useRef(null)
+  const [uploading, setUploading] = useState(false)
+  const [error, setError] = useState('')
+  const [showUrl, setShowUrl] = useState(false)
+  const [showPick, setShowPick] = useState(false)
+
+  const upload = async (file) => {
+    if (!file) return
+    setError('')
+    if (!file.type.startsWith('image/')) {
+      setError('"' + file.name + '" is not an image file.')
+      return
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setError('Images must be 5 MB or smaller.')
+      return
+    }
+    setUploading(true)
+    try {
+      const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg'
+      const path = `${folder || 'new'}/variants/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`
+      const { error: upErr } = await supabase.storage
+        .from('product-images')
+        .upload(path, file, { cacheControl: '3600', upsert: false })
+      if (upErr) throw upErr
+      const { data } = supabase.storage.from('product-images').getPublicUrl(path)
+      if (!data?.publicUrl) throw new Error('Upload succeeded but the public URL could not be created.')
+      onChange(data.publicUrl)
+    } catch (err) {
+      setError(
+        err?.message?.includes('row-level security')
+          ? 'Upload blocked — your role cannot write to this bucket.'
+          : err?.message || 'Upload failed. Please try again.'
+      )
+    } finally {
+      setUploading(false)
+      if (inputRef.current) inputRef.current.value = ''
+    }
+  }
+
+  const candidates = productImages.filter((u) => u && u !== value)
+
+  return (
+    <div className="rounded-xl border border-ink-100 bg-ink-50/60 p-3">
+      <div className="flex items-start gap-3">
+        {/* Preview / placeholder */}
+        {value ? (
+          <img
+            src={value}
+            alt="Variant photo"
+            className="h-16 w-16 shrink-0 rounded-lg border border-ink-200 bg-white object-cover"
+            onError={(e) => {
+              e.currentTarget.style.opacity = '0.35'
+            }}
+          />
+        ) : (
+          <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-lg border-2 border-dashed border-ink-200 bg-white text-ink-300">
+            <ImageIcon className="h-5 w-5" />
+          </span>
+        )}
+
+        <div className="min-w-0 flex-1">
+          <p className="text-xs font-bold text-ink-700">Photo shown when this option is selected</p>
+          <p className="mt-0.5 text-[11px] leading-relaxed text-ink-400">
+            Optional — the product gallery is used when empty.
+          </p>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={uploading}
+              onClick={() => inputRef.current?.click()}
+            >
+              {uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ImagePlus className="h-3.5 w-3.5" />}
+              {uploading ? 'Uploading…' : 'Upload photo'}
+            </Button>
+            {candidates.length > 0 && (
+              <Button type="button" variant="ghost" size="sm" onClick={() => setShowPick((s) => !s)}>
+                Use a product photo
+              </Button>
+            )}
+            <Button type="button" variant="ghost" size="sm" onClick={() => setShowUrl((s) => !s)}>
+              <Link2 className="h-3.5 w-3.5" /> Paste URL
+            </Button>
+            {value && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="text-red-500 hover:bg-red-50 hover:text-red-600"
+                onClick={() => onChange('')}
+              >
+                <Trash2 className="h-3.5 w-3.5" /> Remove
+              </Button>
+            )}
+          </div>
+
+          {showUrl && (
+            <div className="mt-2">
+              <Input
+                value={value}
+                onChange={(e) => onChange(e.target.value)}
+                placeholder="https://cdn.example.com/yellow.jpg"
+                leftIcon={Link2}
+              />
+            </div>
+          )}
+
+          {showPick && candidates.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-2">
+              {candidates.map((u) => (
+                <button
+                  key={u}
+                  type="button"
+                  onClick={() => {
+                    onChange(u)
+                    setShowPick(false)
+                  }}
+                  className="overflow-hidden rounded-lg border border-ink-200 transition hover:ring-2 hover:ring-admin"
+                  aria-label="Use this product photo for the variant"
+                >
+                  <img src={u} alt="" className="h-12 w-12 bg-white object-cover" />
+                </button>
+              ))}
+            </div>
+          )}
+
+          {error && <p className="mt-2 text-xs font-medium text-red-600">{error}</p>}
+        </div>
+      </div>
+
+      <input
+        ref={inputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => upload(e.target.files?.[0])}
+      />
+    </div>
+  )
+}
 
 /** Create + edit product form for admins (route /admin/products/new and /admin/products/:id/edit). */
 export default function ProductForm() {
@@ -144,6 +299,7 @@ export default function ProductForm() {
               sku: v.sku || '',
               price_delta: v.price_delta !== null && v.price_delta !== undefined ? String(v.price_delta) : '0',
               stock: v.stock === null || v.stock === undefined ? '' : String(v.stock),
+              image_url: v.image_url || '',
               is_active: v.is_active !== false,
             }))
         )
@@ -240,6 +396,10 @@ export default function ProductForm() {
       }
       if (v.stock !== '' && (!Number.isInteger(Number(v.stock)) || Number(v.stock) < 0)) {
         errs.variants = 'Variant stock must be a whole number of 0 or more (or empty to share the product stock).'
+        break
+      }
+      if (String(v.image_url || '').trim() && isUrl(String(v.image_url).trim(), 'Variant photo')) {
+        errs.variants = 'One of the option photos has an invalid URL — fix it or remove the URL.'
         break
       }
     }
@@ -618,6 +778,16 @@ export default function ProductForm() {
                             placeholder="Optional"
                           />
                         </Field>
+                      </div>
+
+                      {/* Per-option photo — shown on the storefront when this option is picked */}
+                      <div className="mt-3">
+                        <VariantImagePicker
+                          value={v.image_url}
+                          onChange={(url) => updateVariant(v.key, 'image_url', url)}
+                          folder={values.slug?.trim() || 'new'}
+                          productImages={images.filter((u) => u.trim())}
+                        />
                       </div>
                     </div>
                   ))}

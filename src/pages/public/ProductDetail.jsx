@@ -434,6 +434,13 @@ export default function ProductDetail() {
                             (v) => String(v[group] || '').trim() === value && (v.stock ?? 1) > 0
                           )
                           const swatch = group === 'color' ? colorSwatch(value) : null
+                          // A photo attached to this option (e.g. per-color photo) — shown right on the chip
+                          const optionPhoto =
+                            group === 'color'
+                              ? variantOptions.find(
+                                  (v) => String(v.color || '').trim() === value && v.image_url
+                                )?.image_url
+                              : null
                           return (
                             <button
                               key={value}
@@ -450,12 +457,23 @@ export default function ProductDetail() {
                                 !inStock && !isSelected && 'text-ink-300'
                               )}
                             >
-                              {swatch && (
-                                <span
-                                  className="h-4 w-4 rounded-full border border-ink-900/10 shadow-inner"
-                                  style={{ backgroundColor: swatch }}
-                                  aria-hidden="true"
+                              {optionPhoto ? (
+                                <img
+                                  src={optionPhoto}
+                                  alt=""
+                                  className="h-6 w-6 rounded-full border border-ink-900/10 bg-white object-cover"
+                                  onError={(e) => {
+                                    e.currentTarget.style.display = 'none'
+                                  }}
                                 />
+                              ) : (
+                                swatch && (
+                                  <span
+                                    className="h-4 w-4 rounded-full border border-ink-900/10 shadow-inner"
+                                    style={{ backgroundColor: swatch }}
+                                    aria-hidden="true"
+                                  />
+                                )
                               )}
                               {value}
                             </button>
