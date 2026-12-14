@@ -702,6 +702,12 @@ export default function OrderDetail() {
                 <span className="font-semibold text-emerald-600">−{formatPrice(order.discount)}</span>
               </p>
             )}
+            {Number(order.bulk_discount) > 0 && (
+              <p className="flex items-center justify-between text-ink-500">
+                <span>Multi-buy savings</span>
+                <span className="font-semibold text-emerald-600">−{formatPrice(order.bulk_discount)}</span>
+              </p>
+            )}
             <div className="flex items-center justify-between border-t border-ink-100 pt-3">
               <span className="text-sm font-bold text-ink-900">Total</span>
               <span className="font-display text-xl font-extrabold text-customer-dark">

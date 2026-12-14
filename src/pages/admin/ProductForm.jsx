@@ -19,6 +19,8 @@ import {
   Palette,
   Truck,
   ShieldCheck,
+  Film,
+  Play,
 } from 'lucide-react'
 import {
   Card,
@@ -40,11 +42,14 @@ import { marketService } from '../../services/marketService'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../context/ToastContext'
-import { slugify, generateSKU, generateProductCode, discountPercent, colorSwatch } from '../../utils/format'
+import { slugify, generateSKU, generateProductCode, discountPercent, colorSwatch, formatPrice } from '../../utils/format'
 import { isRequired, isPositiveNumber, isNumber, isUrl, validateForm } from '../../utils/validate'
 import { PRODUCT_STATUSES, LOW_STOCK_THRESHOLD } from '../../constants'
 
 const MAX_IMAGES = 6
+const MAX_TIERS = 5
+const MAX_VIDEO_MB = 50
+const VIDEO_ACCEPT = 'video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.mkv'
 
 /** Delivery fee modes — mirrored by database/product_delivery_settings.sql. */
 const DELIVERY_MODES = [
@@ -269,6 +274,137 @@ function VariantImagePicker({ value, onChange, folder, productImages = [] }) {
   )
 }
 
+/** One editable bulk-pricing row: "Buy at least N → X% or PKR off". */
+const EMPTY_TIER = () => ({
+  key: `t-${Math.random().toString(36).slice(2, 9)}`,
+  min_qty: '2',
+  discount_type: 'percent',
+  discount_value: '',
+})
+
+/**
+ * Product video picker — one video per product, shown in the storefront
+ * gallery with its own play-badged thumbnail. Upload goes to the public
+ * "product-videos" bucket (≤ 50 MB, mp4/webm/mov/mkv); a CDN URL also works.
+ */
+function ProductVideoPicker({ value, onChange, folder }) {
+  const inputRef = useRef(null)
+  const [uploading, setUploading] = useState(false)
+  const [error, setError] = useState('')
+  const [showUrl, setShowUrl] = useState(false)
+
+  const upload = async (file) => {
+    if (!file) return
+    setError('')
+    if (!file.type.startsWith('video/')) {
+      setError('"' + file.name + '" is not a video file.')
+      return
+    }
+    if (file.size > MAX_VIDEO_MB * 1024 * 1024) {
+      setError(`Videos must be ${MAX_VIDEO_MB} MB or smaller — compress it or trim the length first.`)
+      return
+    }
+    setUploading(true)
+    try {
+      const ext = file.name.split('.').pop()?.toLowerCase() || 'mp4'
+      const path = `${folder || 'new'}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`
+      const { error: upErr } = await supabase.storage
+        .from('product-videos')
+        .upload(path, file, { cacheControl: '3600', upsert: false })
+      if (upErr) throw upErr
+      const { data } = supabase.storage.from('product-videos').getPublicUrl(path)
+      if (!data?.publicUrl) throw new Error('Upload succeeded but the public URL could not be created.')
+      onChange(data.publicUrl)
+    } catch (err) {
+      setError(
+        err?.message?.includes('row-level security')
+          ? 'Upload blocked — your role cannot write to the video bucket.'
+          : err?.message || 'Upload failed. Please try again.'
+      )
+    } finally {
+      setUploading(false)
+      if (inputRef.current) inputRef.current.value = ''
+    }
+  }
+
+  return (
+    <div className="rounded-xl border border-ink-100 bg-ink-50/60 p-3">
+      {value ? (
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
+          <video
+            src={value}
+            controls
+            preload="metadata"
+            className="h-44 w-full rounded-lg bg-black object-contain sm:w-64"
+          />
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-bold text-ink-700">Video attached</p>
+            <p className="mt-0.5 text-[11px] leading-relaxed text-ink-400">
+              Shown in the product gallery with a play button. Upload again to replace it.
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Button type="button" variant="outline" size="sm" disabled={uploading} onClick={() => inputRef.current?.click()}>
+                {uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Film className="h-3.5 w-3.5" />}
+                {uploading ? 'Uploading…' : 'Replace video'}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="text-red-500 hover:bg-red-50 hover:text-red-600"
+                onClick={() => onChange('')}
+              >
+                <Trash2 className="h-3.5 w-3.5" /> Remove
+              </Button>
+            </div>
+            {error && <p className="mt-2 text-xs font-medium text-red-600">{error}</p>}
+          </div>
+        </div>
+      ) : (
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="flex h-14 w-14 items-center justify-center rounded-lg border-2 border-dashed border-ink-200 bg-white text-ink-300">
+              <Play className="h-5 w-5" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-bold text-ink-700">Product video (optional)</p>
+              <p className="mt-0.5 text-[11px] leading-relaxed text-ink-400">
+                MP4 / WebM / MOV up to {MAX_VIDEO_MB} MB — plays right on the product page.
+              </p>
+            </div>
+            <Button type="button" variant="outline" size="sm" disabled={uploading} onClick={() => inputRef.current?.click()}>
+              {uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Film className="h-3.5 w-3.5" />}
+              {uploading ? 'Uploading…' : 'Upload video'}
+            </Button>
+            <Button type="button" variant="ghost" size="sm" onClick={() => setShowUrl((s) => !s)}>
+              <Link2 className="h-3.5 w-3.5" /> Paste URL
+            </Button>
+          </div>
+          {showUrl && (
+            <div className="mt-2">
+              <Input
+                value={value}
+                onChange={(e) => onChange(e.target.value)}
+                placeholder="https://cdn.example.com/demo.mp4"
+                leftIcon={Link2}
+              />
+            </div>
+          )}
+          {error && <p className="mt-2 text-xs font-medium text-red-600">{error}</p>}
+        </div>
+      )}
+
+      <input
+        ref={inputRef}
+        type="file"
+        accept={VIDEO_ACCEPT}
+        className="hidden"
+        onChange={(e) => upload(e.target.files?.[0])}
+      />
+    </div>
+  )
+}
+
 /** Create + edit product form for admins (route /admin/products/new and /admin/products/:id/edit). */
 export default function ProductForm() {
   const { id } = useParams()
@@ -285,6 +421,8 @@ export default function ProductForm() {
   }))
   const [images, setImages] = useState([''])
   const [imgErrors, setImgErrors] = useState([null])
+  const [videoUrl, setVideoUrl] = useState('')
+  const [tiers, setTiers] = useState([])
   const [errors, setErrors] = useState({})
   const [variants, setVariants] = useState([])
   const [categories, setCategories] = useState([])
@@ -332,6 +470,15 @@ export default function ProductForm() {
         })
         setImages(p.images?.length ? p.images : [''])
         setImgErrors((p.images?.length ? p.images : ['']).map(() => null))
+        setVideoUrl(p.video_url || '')
+        setTiers(
+          (Array.isArray(p.bulk_pricing) ? p.bulk_pricing : []).map((t) => ({
+            key: `t-${Math.random().toString(36).slice(2, 9)}`,
+            min_qty: String(t.min_qty ?? ''),
+            discount_type: t.discount_type === 'amount' ? 'amount' : 'percent',
+            discount_value: t.discount_value !== null && t.discount_value !== undefined ? String(t.discount_value) : '',
+          }))
+        )
         setVariants(
           (p.variants || [])
             .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
@@ -397,6 +544,15 @@ export default function ProductForm() {
       return [...prev.slice(0, idx + 1), copy, ...prev.slice(idx + 1)]
     })
 
+  /* ── Multi-buy (bulk) tier rows ── */
+
+  const addTier = () => setTiers((prev) => (prev.length >= MAX_TIERS ? prev : [...prev, EMPTY_TIER()]))
+
+  const removeTier = (key) => setTiers((prev) => prev.filter((t) => t.key !== key))
+
+  const updateTier = (key, field, value) =>
+    setTiers((prev) => prev.map((t) => (t.key === key ? { ...t, [field]: value } : t)))
+
   const validationRules = {
     name: (v) => isRequired(v, 'Product name'),
     slug: (v) => isRequired(v, 'Slug'),
@@ -461,11 +617,37 @@ export default function ProductForm() {
     },
   }
 
+  /** Clean + validate the multi-buy tier rows; returns { tiers, error }. */
+  const cleanTiers = () => {
+    const cleaned = []
+    for (const t of tiers) {
+      const min = parseInt(t.min_qty, 10)
+      const val = Number(t.discount_value)
+      if (String(t.min_qty).trim() === '' && String(t.discount_value).trim() === '') continue // skip untouched rows
+      if (!Number.isInteger(min) || min < 2) {
+        return { error: 'Every tier needs a “Buy at least” quantity of 2 or more.' }
+      }
+      if (!Number.isFinite(val) || val <= 0) {
+        return { error: 'Every tier needs a discount greater than 0.' }
+      }
+      if (t.discount_type === 'percent' && val > 100) {
+        return { error: 'Percentage discounts cannot exceed 100%.' }
+      }
+      cleaned.push({ min_qty: min, discount_type: t.discount_type, discount_value: val })
+    }
+    cleaned.sort((a, b) => a.min_qty - b.min_qty)
+    return { tiers: cleaned }
+  }
+
   const handleSubmit = async (e) => {
     e.preventDefault()
     const errs = validateForm(values, validationRules)
     const imageErrs = images.map((url) => (url.trim() ? isUrl(url, 'Image URL') : null))
     if (imageErrs.some(Boolean)) errs.images = 'Fix the highlighted image URLs below.'
+
+    // Multi-buy tiers
+    const tierResult = cleanTiers()
+    if (tierResult.error) errs.bulk_pricing = tierResult.error
 
     // Validate variant rows
     for (const v of variants) {
@@ -532,6 +714,8 @@ export default function ProductForm() {
         values.delivery_days_max === '' ? null : Math.max(0, Math.floor(Number(values.delivery_days_max))),
       delivery_time_note: values.delivery_time_note.trim(),
       guarantee_note: values.guarantee_note.trim(),
+      video_url: videoUrl.trim() || null,
+      bulk_pricing: tierResult.tiers || [],
     }
 
     setSaving(true)
@@ -754,6 +938,101 @@ export default function ProductForm() {
                   )}
                 </div>
               </Field>
+            </div>
+          </Card>
+
+          {/* Multi-buy discounts (bulk pricing) */}
+          <Card>
+            <CardHeader
+              title="Multi-buy discounts"
+              subtitle="Pack deals — the customer pays less per order when buying more units"
+              action={<Badge color="green">{tiers.filter((t) => String(t.min_qty).trim() || String(t.discount_value).trim()).length} tier(s)</Badge>}
+            />
+            <div className="space-y-4 p-5">
+              <SectionTitle
+                icon={BadgePercent}
+                title="Buy more, save more"
+                subtitle="Shown on the product page and applied automatically in the cart and at checkout"
+              />
+
+              {errors.bulk_pricing && <p className="text-xs font-medium text-red-600">{errors.bulk_pricing}</p>}
+
+              {tiers.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-ink-200 p-5 text-center">
+                  <p className="text-sm font-semibold text-ink-600">No bulk deals yet</p>
+                  <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-ink-400">
+                    Add a tier like “Buy 2+ — 10% off” or “Buy 3+ — Rs 150 off”. The best tier wins automatically,
+                    e.g. a customer buying 3 gets the Buy 3+ deal rather than Buy 2+.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {tiers.map((t, i) => (
+                    <div key={t.key} className="rounded-xl border border-ink-100 p-3">
+                      <div className="mb-2 flex items-center justify-between">
+                        <p className="text-[11px] font-bold uppercase tracking-wide text-ink-400">Deal {i + 1}</p>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="text-red-500 hover:bg-red-50 hover:text-red-600"
+                          onClick={() => removeTier(t.key)}
+                          aria-label={`Remove deal ${i + 1}`}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
+                      <div className="grid gap-3 sm:grid-cols-3">
+                        <Field label="Buy at least (units)" hint="2 or more">
+                          <Input
+                            type="number"
+                            min="2"
+                            step="1"
+                            value={t.min_qty}
+                            onChange={(e) => updateTier(t.key, 'min_qty', e.target.value.replace(/[^\d]/g, ''))}
+                            placeholder="2"
+                          />
+                        </Field>
+                        <Field label="Discount type">
+                          <Select
+                            value={t.discount_type}
+                            onChange={(e) => updateTier(t.key, 'discount_type', e.target.value)}
+                            options={[
+                              { value: 'percent', label: 'Percentage (%)' },
+                              { value: 'amount', label: 'Flat amount (PKR)' },
+                            ]}
+                          />
+                        </Field>
+                        <Field
+                          label={t.discount_type === 'percent' ? 'Discount (%)' : 'Discount (PKR)'}
+                          hint={t.discount_type === 'percent' ? 'e.g. 10 → 10% off the line' : 'e.g. 150 → Rs 150 off the line'}
+                        >
+                          <Input
+                            type="number"
+                            min="0"
+                            step={t.discount_type === 'percent' ? '1' : '0.01'}
+                            value={t.discount_value}
+                            onChange={(e) => updateTier(t.key, 'discount_value', e.target.value)}
+                            placeholder={t.discount_type === 'percent' ? '10' : '150'}
+                          />
+                        </Field>
+                      </div>
+                      {Number(t.min_qty) >= 2 && Number(t.discount_value) > 0 && (
+                        <p className="mt-2 rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-100">
+                          Customers buying {Math.floor(Number(t.min_qty))}+ save{' '}
+                          {t.discount_type === 'percent' ? `${Number(t.discount_value)}%` : formatPrice(Number(t.discount_value))} on this item
+                          {t.discount_type === 'percent' && Number(values.price) > 0 &&
+                            ` — ${formatPrice(Number(values.price) * (1 - Math.min(Number(t.discount_value), 100) / 100))} each`}
+                          .
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <Button variant="outline" size="sm" onClick={addTier} disabled={tiers.length >= MAX_TIERS}>
+                <Plus className="h-4 w-4" /> Add deal
+              </Button>
             </div>
           </Card>
 
@@ -1029,9 +1308,9 @@ export default function ProductForm() {
             </div>
           </Card>
 
-          {/* Images */}
+          {/* Images + video */}
           <Card>
-            <CardHeader title="Images" subtitle={`Up to ${MAX_IMAGES} images — the first one is the cover`} />
+            <CardHeader title="Media" subtitle={`Up to ${MAX_IMAGES} images plus one video — the first image is the cover`} />
             <div className="space-y-4 p-5">
               <SectionTitle icon={ImageIcon} title="Upload to Supabase Storage" subtitle="Files are stored in the product-images bucket and served from its public URL" />
               <ImageUploader
@@ -1042,6 +1321,9 @@ export default function ProductForm() {
                 max={MAX_IMAGES}
                 hint="JPG / PNG / WebP up to 5 MB each."
               />
+
+              <SectionTitle icon={Film} title="Product video" subtitle="Plays in the product gallery next to the photos — mp4 / webm / mov up to 50 MB" />
+              <ProductVideoPicker value={videoUrl} onChange={setVideoUrl} folder={values.slug?.trim() || 'new'} />
 
               <SectionTitle icon={Link2} title="Or paste image URLs" subtitle="Use an external CDN link instead of uploading" />
               {images.map((url, i) => (

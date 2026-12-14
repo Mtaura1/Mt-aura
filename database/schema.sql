@@ -188,6 +188,10 @@ create table public.products (
   delivery_days_max   integer check (delivery_days_max is null or delivery_days_max >= 0),
   delivery_time_note  text not null default '',
   guarantee_note      text not null default '',
+  -- Product video (see product_video_bulk_pricing.sql) — public URL, one per product
+  video_url           text,
+  -- Multi-buy tiers [{min_qty, discount_type: 'percent'|'amount', discount_value}]
+  bulk_pricing        jsonb not null default '[]'::jsonb,
   created_by          uuid references public.profiles(id) on delete set null,
   assigned_admin      uuid references public.profiles(id) on delete set null,
   created_at          timestamptz not null default now(),
@@ -249,6 +253,8 @@ create table public.orders (
   shipping_fee     numeric(12,2) not null default 0,
   tax              numeric(12,2) not null default 0,
   discount         numeric(12,2) not null default 0,
+  -- How much the customer saved through the products' multi-buy tiers
+  bulk_discount    numeric(12,2) not null default 0,
   total            numeric(12,2) not null default 0,
   promo_code       text,
   notes            text,
@@ -2407,11 +2413,12 @@ begin
     ('banners',          'banners',          true),
     ('avatars',          'avatars',          true),
     ('chat-attachments', 'chat-attachments', true),
-    ('return-images',    'return-images',    true)
+    ('return-images',    'return-images',    true),
+    ('product-videos',   'product-videos',   true)
   on conflict (id) do nothing;
 exception when others then
   raise notice 'MT Aura seed: storage bucket creation skipped (%)', sqlerrm;
-  raise notice '  fix: create the 6 public buckets under Dashboard → Storage';
+  raise notice '  fix: create the 7 public buckets under Dashboard → Storage';
 end;
 $$;
 
@@ -2423,28 +2430,28 @@ begin
   create policy "mtaura_storage_select" on storage.objects
     for select using (
       bucket_id in ('product-images','category-images','banners','avatars',
-                    'chat-attachments','return-images')
+                    'chat-attachments','return-images','product-videos')
     );
 
   -- staff manage catalog + banner assets
   drop policy if exists "mtaura_storage_shop_insert" on storage.objects;
   create policy "mtaura_storage_shop_insert" on storage.objects
     for insert to authenticated with check (
-      bucket_id in ('product-images','category-images','banners') and public.is_staff()
+      bucket_id in ('product-images','category-images','banners','product-videos') and public.is_staff()
     );
 
   drop policy if exists "mtaura_storage_shop_update" on storage.objects;
   create policy "mtaura_storage_shop_update" on storage.objects
     for update to authenticated using (
-      bucket_id in ('product-images','category-images','banners') and public.is_staff()
+      bucket_id in ('product-images','category-images','banners','product-videos') and public.is_staff()
     ) with check (
-      bucket_id in ('product-images','category-images','banners') and public.is_staff()
+      bucket_id in ('product-images','category-images','banners','product-videos') and public.is_staff()
     );
 
   drop policy if exists "mtaura_storage_shop_delete" on storage.objects;
   create policy "mtaura_storage_shop_delete" on storage.objects
     for delete to authenticated using (
-      bucket_id in ('product-images','category-images','banners') and public.is_staff()
+      bucket_id in ('product-images','category-images','banners','product-videos') and public.is_staff()
     );
 
   -- users manage their own avatar / chat / return uploads (folder = their uid)

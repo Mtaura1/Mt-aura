@@ -15,7 +15,7 @@ import { shopService } from '../../services/shopService'
 import { marketService } from '../../services/marketService'
 import { WhatsAppButton } from '../../components/shared/WhatsAppButton'
 import PaymentProofForm from '../../components/shared/PaymentProofForm'
-import { cn, formatPrice, formatVariantLabel } from '../../utils/format'
+import { cn, formatPrice, formatVariantLabel, bulkLineTotal, bulkDiscountAmount, bulkNextTier, bulkTierLabel } from '../../utils/format'
 import { isPhone, isRequired, validateForm } from '../../utils/validate'
 import { COUNTRIES, PAYMENT_METHOD_MAP } from '../../constants'
 
@@ -192,6 +192,17 @@ export default function Cart() {
     return Math.min(value, subtotal)
   }, [appliedPromo, subtotal])
   const total = Math.max(0, subtotal + shippingFee + tax - promoDiscount)
+
+  // Multi-buy savings — how much the tiers already shave off the cart at the
+  // current quantities (the subtotal itself is already priced after tiers).
+  const bulkSavings = useMemo(
+    () =>
+      items.reduce((sum, i) => {
+        const unit = (Number(i.product?.price) || 0) + Number(i.variant?.price_delta || 0)
+        return sum + bulkDiscountAmount(unit, i.quantity || 1, i.product?.bulk_pricing)
+      }, 0),
+    [items]
+  )
 
   const applyPromo = async () => {
     const code = promoInput.trim().toUpperCase()
@@ -464,7 +475,11 @@ export default function Cart() {
             items.map((item) => {
               const product = item.product
               const price = (Number(product?.price) || 0) + Number(item.variant?.price_delta || 0)
-              const lineTotal = price * (item.quantity || 0)
+              const tiers = Array.isArray(product?.bulk_pricing) ? product.bulk_pricing : []
+              const qty = item.quantity || 1
+              const lineTotal = bulkLineTotal(price, qty, tiers)
+              const lineSaved = bulkDiscountAmount(price, qty, tiers)
+              const nextTier = bulkNextTier(qty, tiers)
               const variantLabel = formatVariantLabel(item.variant)
               const maxStock = item.variant?.stock ?? product?.stock
               const lowStock = typeof maxStock === 'number' && maxStock < item.quantity
@@ -503,7 +518,22 @@ export default function Cart() {
                           {variantLabel}
                         </p>
                       )}
-                      <p className="mt-0.5 text-xs text-ink-400">{formatPrice(price)} each</p>
+                      <p className="mt-0.5 text-xs text-ink-400">
+                        {lineSaved > 0 && (
+                          <span className="mr-1.5 text-ink-300 line-through">{formatPrice(price)}</span>
+                        )}
+                        {formatPrice(lineSaved > 0 ? lineTotal / qty : price)} each
+                      </p>
+                      {lineSaved > 0 && (
+                        <p className="mt-0.5 inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-200">
+                          <Tag className="h-3 w-3" /> Multi-buy deal −{formatPrice(lineSaved)}
+                        </p>
+                      )}
+                      {lineSaved === 0 && nextTier && (
+                        <p className="mt-0.5 text-[11px] font-semibold text-customer-dark">
+                          Add {Math.floor(Number(nextTier.min_qty)) - qty} more → {bulkTierLabel(nextTier).split(' — ')[1]}
+                        </p>
+                      )}
                       {(product?.delivery_fee_mode || 'default') === 'custom' && (
                         <p className="mt-0.5 text-[11px] font-semibold text-customer-dark">
                           Delivery: {formatPrice(Number(product?.delivery_fee) || 0)}
@@ -634,6 +664,14 @@ export default function Cart() {
                   <span>Tax ({Number(settings.tax_rate) || 0}%)</span>
                   <span className="font-semibold text-ink-800">{formatPrice(tax)}</span>
                 </p>
+                {bulkSavings > 0 && (
+                  <p className="flex justify-between text-ink-500">
+                    <span className="flex items-center gap-1.5">
+                      <Tag className="h-3.5 w-3.5 text-emerald-500" /> Multi-buy savings
+                    </span>
+                    <span className="font-semibold text-emerald-600">−{formatPrice(bulkSavings)}</span>
+                  </p>
+                )}
                 {promoDiscount > 0 && (
                   <p className="flex justify-between text-ink-500">
                     <span>Discount</span>

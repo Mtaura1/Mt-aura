@@ -320,6 +320,12 @@ export default function OrderDetail() {
                   <dd className="font-semibold text-emerald-600">-{formatPrice(order.discount)}</dd>
                 </div>
               )}
+              {Number(order.bulk_discount) > 0 && (
+                <div className="flex justify-between">
+                  <dt className="text-ink-500">Multi-buy savings</dt>
+                  <dd className="font-semibold text-emerald-600">-{formatPrice(order.bulk_discount)}</dd>
+                </div>
+              )}
               <div className="flex justify-between border-t border-ink-100 pt-3">
                 <dt className="text-base font-bold text-ink-900">Total</dt>
                 <dd className="text-base font-extrabold text-admin">{formatPrice(order.total)}</dd>

@@ -1,5 +1,5 @@
 import { supabase, getErrorMessage } from '../lib/supabase'
-import { formatVariantLabel } from '../utils/format'
+import { formatVariantLabel, bulkLineTotal } from '../utils/format'
 import { marketService } from './marketService'
 
 const FALLBACK_SETTINGS = { shipping_fee: 250, free_shipping_threshold: 5000, tax_rate: 5 }
@@ -209,7 +209,7 @@ export const shopService = {
       const ids = [...new Set(items.map((i) => i.product_id))]
       const { data: products, error: pErr } = await supabase
         .from('products')
-        .select('id, name, price, stock, sku, delivery_fee_mode, delivery_fee')
+        .select('id, name, price, stock, sku, delivery_fee_mode, delivery_fee, bulk_pricing')
         .in('id', ids)
       if (pErr) throw pErr
       const productMap = new Map((products || []).map((p) => [p.id, p]))
@@ -229,6 +229,7 @@ export const shopService = {
       const lines = []
       let subtotal = 0
       let customShipTotal = 0
+      let bulkDiscountTotal = 0
       let hasDefaultLines = false
       for (const item of items) {
         const product = productMap.get(item.product_id)
@@ -246,7 +247,10 @@ export const shopService = {
           }
         }
         const unitPrice = Number(product.price) + Number(variant?.price_delta || 0)
-        const lineTotal = unitPrice * qty
+        // Multi-buy tiers (buy 2+ / 3+ …) — the same rule the guest RPC applies
+        // server-side (bulk_line_total), so both checkouts price identically.
+        const lineTotal = bulkLineTotal(unitPrice, qty, product.bulk_pricing)
+        bulkDiscountTotal += unitPrice * qty - lineTotal
         subtotal += lineTotal
 
         // Per-product delivery rules (mirrors the SQL place_guest_order RPC):
@@ -265,7 +269,8 @@ export const shopService = {
           variant_label: formatVariantLabel(variant),
           product_name: product.name,
           product_sku: variant?.sku || product.sku || '',
-          unit_price: unitPrice,
+          // unit_price shows the effective per-unit cost after multi-buy savings
+          unit_price: Math.round((lineTotal / qty) * 100) / 100,
           quantity: qty,
           subtotal: lineTotal,
         })
@@ -326,6 +331,7 @@ export const shopService = {
           shipping_fee: shippingFee,
           tax,
           discount,
+          bulk_discount: Math.round(bulkDiscountTotal * 100) / 100,
           promo_code: supportCouponUsed || (appliedPromo ? appliedPromo.code : null),
           total,
           shipping_address: {

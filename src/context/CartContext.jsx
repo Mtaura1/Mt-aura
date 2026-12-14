@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { useAuth } from './AuthContext'
 import { shopService } from '../services/shopService'
+import { bulkLineTotal } from '../utils/format'
 
 const CartContext = createContext(null)
 
@@ -44,6 +45,8 @@ function guestLine(product, quantity, variant) {
       // before the order is re-validated server-side.
       delivery_fee_mode: product?.delivery_fee_mode || 'default',
       delivery_fee: product?.delivery_fee ?? null,
+      // Multi-buy tiers snapshot — the cart shows the deal before checkout.
+      bulk_pricing: Array.isArray(product?.bulk_pricing) ? product.bulk_pricing : [],
     },
     variant: variant
       ? {
@@ -163,13 +166,14 @@ export function CartProvider({ children }) {
 
   const activeItems = isGuest ? guestItems : items
   const count = useMemo(() => activeItems.reduce((sum, i) => sum + (i.quantity || 0), 0), [activeItems])
+  // Subtotal uses the per-product multi-buy tiers (same rule as checkout),
+  // so "buy 2+ save 10%" deals are priced as soon as the quantity qualifies.
   const subtotal = useMemo(
     () =>
-      activeItems.reduce(
-        (sum, i) =>
-          sum + ((Number(i.product?.price) || 0) + Number(i.variant?.price_delta || 0)) * (i.quantity || 0),
-        0
-      ),
+      activeItems.reduce((sum, i) => {
+        const unit = (Number(i.product?.price) || 0) + Number(i.variant?.price_delta || 0)
+        return sum + bulkLineTotal(unit, i.quantity || 1, i.product?.bulk_pricing)
+      }, 0),
     [activeItems]
   )
 

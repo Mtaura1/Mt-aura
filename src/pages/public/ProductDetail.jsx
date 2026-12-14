@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
-  BadgeCheck, CheckCircle2, ChevronRight, Heart, MessageSquare, Minus, PackageOpen, Plus,
+  BadgeCheck, CheckCircle2, ChevronRight, Heart, MessageSquare, Minus, PackageOpen, Play, Plus,
   RotateCcw, ShieldCheck, ShoppingCart, Sparkles, Truck, Zap,
 } from 'lucide-react'
 import { Badge, Button, Card, EmptyState, Field, Input, Modal, Skeleton, Tabs, Textarea } from '../../components/ui'
@@ -15,7 +15,10 @@ import { useCart } from '../../context/CartContext'
 import { useWishlist } from '../../context/WishlistContext'
 import { useToast } from '../../context/ToastContext'
 import { LOW_STOCK_THRESHOLD } from '../../constants'
-import { cn, clamp, initials, timeAgo, truncate, formatVariantLabel, colorSwatch, formatPrice } from '../../utils/format'
+import {
+  cn, clamp, initials, timeAgo, truncate, formatVariantLabel, colorSwatch, formatPrice,
+  bulkLineTotal, bulkDiscountAmount,
+} from '../../utils/format'
 
 const FALLBACK_IMG = (seed) => `https://picsum.photos/seed/${encodeURIComponent(seed || 'mt-aura')}/640/640`
 
@@ -43,6 +46,31 @@ function Thumb({ src, seed, active, onClick, index }) {
         alt=""
         className="h-full w-full object-cover"
       />
+    </button>
+  )
+}
+
+/** Gallery thumb for the product video — dark tile with a play badge. */
+function VideoThumb({ poster, active, onClick }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label="Play product video"
+      className={cn(
+        'relative h-16 w-16 shrink-0 overflow-hidden rounded-xl border-2 bg-ink-900 transition-all sm:h-20 sm:w-20',
+        active
+          ? 'border-primary-600 opacity-100 ring-2 ring-primary-500/30'
+          : 'border-transparent opacity-75 hover:opacity-100'
+      )}
+    >
+      {poster && (
+        <img src={poster} alt="" className="h-full w-full object-cover opacity-50" />
+      )}
+      <span className="absolute inset-0 flex flex-col items-center justify-center text-white">
+        <Play className="h-5 w-5 fill-current drop-shadow" />
+        <span className="mt-0.5 text-[9px] font-bold uppercase tracking-wider">Video</span>
+      </span>
     </button>
   )
 }
@@ -92,6 +120,7 @@ export default function ProductDetail() {
 
   const [activeImg, setActiveImg] = useState(0)
   const [mainImgFailed, setMainImgFailed] = useState(false)
+  const [videoActive, setVideoActive] = useState(false) // gallery switched to the video
   const [qty, setQty] = useState(1)
   const [adding, setAdding] = useState(false)
   const [buying, setBuying] = useState(false)
@@ -127,6 +156,7 @@ export default function ProductDetail() {
     setRelated(null)
     setActiveImg(0)
     setMainImgFailed(false)
+    setVideoActive(false)
     setQty(1)
     setTab('description')
     setSel({ color: '', size: '', material: '' })
@@ -251,6 +281,16 @@ export default function ProductDetail() {
   const reviewCount = product.review_count ?? reviews.length
   const wished = isInWishlist(product.id)
   const shortDescription = product.description ? truncate(product.description, 200) : ''
+
+  /* ── Multi-buy (bulk) pricing — tiers set by the seller ── */
+  const tiers = Array.isArray(product.bulk_pricing) ? product.bulk_pricing : []
+  const sortedTiers = tiers
+    .filter((t) => Number(t?.min_qty) >= 2 && Number(t?.discount_value) > 0)
+    .sort((a, b) => Number(a.min_qty) - Number(b.min_qty))
+  const bulkSaved = bulkDiscountAmount(variantPrice, qty, tiers)
+  const bulkEffTotal = bulkLineTotal(variantPrice, qty, tiers)
+  const hasVideo = Boolean(String(product.video_url || '').trim())
+  const videoUrl = String(product.video_url || '').trim()
 
   /* ── Delivery & guarantee (admin-configured per product) ── */
 
@@ -397,13 +437,28 @@ export default function ProductDetail() {
           {/* LEFT — gallery */}
           <div>
             <div className="relative overflow-hidden rounded-3xl bg-ink-100 shadow-soft">
-              <img
-                key={mainSrc}
-                src={mainSrc}
-                alt={`${product.name}${resolvedVariant?.color ? ` — ${resolvedVariant.color}` : ''}`}
-                onError={() => setMainImgFailed(true)}
-                className="aspect-square w-full animate-fade-in object-cover"
-              />
+              {videoActive && hasVideo ? (
+                <video
+                  key={videoUrl}
+                  src={videoUrl}
+                  controls
+                  autoPlay
+                  playsInline
+                  preload="metadata"
+                  poster={images[0] || undefined}
+                  className="aspect-square w-full animate-fade-in bg-black object-contain"
+                >
+                  Your browser does not support the video tag.
+                </video>
+              ) : (
+                <img
+                  key={mainSrc}
+                  src={mainSrc}
+                  alt={`${product.name}${resolvedVariant?.color ? ` — ${resolvedVariant.color}` : ''}`}
+                  onError={() => setMainImgFailed(true)}
+                  className="aspect-square w-full animate-fade-in object-cover"
+                />
+              )}
               {resolvedVariant?.image_url && (
                 <span className="absolute right-4 top-4 rounded-lg bg-ink-900/80 px-3 py-1.5 text-[11px] font-bold text-white shadow animate-fade-in">
                   {resolvedVariant.color ? `${resolvedVariant.color} · ` : ''}Selected color
@@ -420,7 +475,7 @@ export default function ProductDetail() {
                 </span>
               )}
             </div>
-            {images.length > 1 && (
+            {(images.length > 1 || hasVideo) && (
               <div className="mt-4 flex gap-3 overflow-x-auto pb-1 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
                 {images.map((src, i) => (
                   <Thumb
@@ -428,13 +483,21 @@ export default function ProductDetail() {
                     src={src}
                     seed={`${product.slug}-${i}`}
                     index={i}
-                    active={i === activeImg}
+                    active={!videoActive && i === activeImg}
                     onClick={() => {
+                      setVideoActive(false)
                       setActiveImg(i)
                       setMainImgFailed(false)
                     }}
                   />
                 ))}
+                {hasVideo && (
+                  <VideoThumb
+                    poster={images[0]}
+                    active={videoActive}
+                    onClick={() => setVideoActive(true)}
+                  />
+                )}
               </div>
             )}
           </div>
@@ -473,6 +536,42 @@ export default function ProductDetail() {
             </div>
 
             <PriceTag price={variantPrice} comparePrice={product.compare_price} size="lg" className="mt-4" />
+
+            {/* Buy more, save more — the seller's multi-buy tiers */}
+            {sortedTiers.length > 0 && (
+              <div className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4">
+                <p className="flex items-center gap-2 text-sm font-bold text-emerald-800">
+                  <Sparkles className="h-4 w-4" /> Buy more, save more
+                </p>
+                <div className="mt-2.5 space-y-1.5">
+                  {sortedTiers.map((t) => {
+                    const min = Math.floor(Number(t.min_qty))
+                    const val = Number(t.discount_value)
+                    const activeTier = qty >= min
+                    return (
+                      <div
+                        key={`${min}-${t.discount_type}`}
+                        className={cn(
+                          'flex items-center justify-between gap-2 rounded-xl px-3 py-1.5 text-xs transition-colors',
+                          activeTier
+                            ? 'bg-emerald-600 text-white shadow-sm'
+                            : 'bg-white/80 text-ink-600 ring-1 ring-emerald-100'
+                        )}
+                      >
+                        <span className="font-bold">
+                          Buy {min}+ — {t.discount_type === 'percent' ? `save ${val}%` : `save ${formatPrice(val)}`}
+                        </span>
+                        <span className="font-semibold">
+                          {t.discount_type === 'percent'
+                            ? `${formatPrice(variantPrice * (1 - Math.min(val, 100) / 100))} each`
+                            : 'off this item'}
+                        </span>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* Variant selector — color / size / material */}
             {hasVariants && variantGroups.length > 0 && (
@@ -642,6 +741,16 @@ export default function ProductDetail() {
                 <Heart className={cn('h-5 w-5', wished && 'fill-current')} />
               </button>
             </div>
+
+            {/* Multi-buy total for the chosen quantity */}
+            {qty > 1 && (
+              <p className="mt-3 text-sm font-semibold text-ink-700">
+                {qty} × {formatPrice(variantPrice)} = <b>{formatPrice(bulkEffTotal)}</b>
+                {bulkSaved > 0 && (
+                  <span className="ml-2 font-bold text-emerald-600">You save {formatPrice(bulkSaved)}</span>
+                )}
+              </p>
+            )}
 
             {/* Assurance rows — delivery row follows the product's fee mode */}
             <div className="mt-6 grid gap-3 rounded-2xl border border-ink-100 bg-white p-4 sm:grid-cols-3">

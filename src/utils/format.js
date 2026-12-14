@@ -185,3 +185,82 @@ export function fileSizeLabel(bytes) {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
+
+/* ── Multi-buy (bulk) pricing ─────────────────────────────────────────────
+ * A product can carry discount tiers, e.g.
+ *   [{ min_qty: 2, discount_type: 'percent', discount_value: 10 },
+ *    { min_qty: 3, discount_type: 'amount',  discount_value: 150 }]
+ * The highest tier whose min_qty ≤ quantity wins:
+ *   percent → that % off the line total
+ *   amount  → a flat amount off the line total
+ * These helpers mirror the SQL rule in
+ * database/product_video_bulk_pricing.sql · bulk_line_total() exactly, so
+ * the storefront preview always matches what checkout charges.
+ * ──────────────────────────────────────────────────────────────────────── */
+
+/** The tier that applies to this quantity (or null when none does). */
+export function bulkTierFor(quantity, tiers) {
+  const q = Math.max(1, Math.floor(Number(quantity) || 0))
+  let best = null
+  let bestMin = 0
+  for (const t of Array.isArray(tiers) ? tiers : []) {
+    const min = Math.floor(Number(t?.min_qty) || 0)
+    const val = Number(t?.discount_value) || 0
+    const type = t?.discount_type
+    if (min >= 2 && min <= q && val > 0 && (type === 'percent' || type === 'amount')) {
+      if (!best || min > bestMin) {
+        best = t
+        bestMin = min
+      }
+    }
+  }
+  return best
+}
+
+/** Line total after the best multi-buy discount (2-decimal, never negative). */
+export function bulkLineTotal(unitPrice, quantity, tiers) {
+  const unit = Number(unitPrice) || 0
+  const qty = Math.max(1, Math.floor(Number(quantity) || 1))
+  const gross = unit * qty
+  const tier = bulkTierFor(qty, tiers)
+  if (!tier) return Math.round(gross * 100) / 100
+  const discount =
+    tier.discount_type === 'percent'
+      ? (gross * Math.min(Number(tier.discount_value), 100)) / 100
+      : Math.min(Number(tier.discount_value), gross)
+  return Math.round(Math.max(gross - discount, 0) * 100) / 100
+}
+
+/** Amount saved on a line thanks to a multi-buy tier (0 when none applies). */
+export function bulkDiscountAmount(unitPrice, quantity, tiers) {
+  const unit = Number(unitPrice) || 0
+  const qty = Math.max(1, Math.floor(Number(quantity) || 1))
+  const gross = Math.round(unit * qty * 100) / 100
+  return Math.max(Math.round((gross - bulkLineTotal(unit, qty, tiers)) * 100) / 100, 0)
+}
+
+/** The next tier above the current quantity — for "add N more to save" hints. */
+export function bulkNextTier(quantity, tiers) {
+  const q = Math.max(1, Math.floor(Number(quantity) || 0))
+  let best = null
+  for (const t of Array.isArray(tiers) ? tiers : []) {
+    const min = Math.floor(Number(t?.min_qty) || 0)
+    const val = Number(t?.discount_value) || 0
+    const type = t?.discount_type
+    if (min >= 2 && min > q && val > 0 && (type === 'percent' || type === 'amount')) {
+      if (!best || min < Math.floor(Number(best.min_qty) || 0)) best = t
+    }
+  }
+  return best
+}
+
+/** "Buy 2+ — save 10%" style label for a tier. */
+export function bulkTierLabel(tier) {
+  if (!tier) return ''
+  const min = Math.floor(Number(tier.min_qty) || 0)
+  const val = Number(tier.discount_value) || 0
+  if (!min || min < 2 || !val) return ''
+  return tier.discount_type === 'percent'
+    ? `Buy ${min}+ — save ${val}%`
+    : `Buy ${min}+ — save ${formatPrice(val)}`
+}
