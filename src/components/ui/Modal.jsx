@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { createPortal } from 'react-dom'
 import { X, AlertTriangle, Loader2 } from 'lucide-react'
 import { cn } from '../../utils/format'
 import { Button } from './Button'
@@ -24,7 +25,12 @@ export function Modal({ open, onClose, title, description, size = 'md', children
 
   if (!open) return null
 
-  return (
+  // Render through a portal on <body>: page wrappers keep a lingering CSS
+  // transform from entrance animations (e.g. animate-page-in with fill-mode
+  // "both"), which turns them into the containing block for position:fixed
+  // children and pushes/crops the modal off the viewport. A portal escapes
+  // every transformed ancestor, so the overlay is always viewport-anchored.
+  return createPortal(
     <div className="fixed inset-0 z-[90] flex items-end justify-center sm:items-center sm:p-4" role="dialog" aria-modal="true">
       <div
         className="absolute inset-0 bg-ink-950/50 backdrop-blur-sm animate-fade-in"
@@ -52,7 +58,8 @@ export function Modal({ open, onClose, title, description, size = 'md', children
         <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
         {footer && <div className="flex justify-end gap-2 border-t border-ink-100 bg-ink-50/60 px-5 py-3.5">{footer}</div>}
       </div>
-    </div>
+    </div>,
+    document.body
   )
 }
 

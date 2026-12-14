@@ -18,6 +18,22 @@ import { cn } from '../../utils/format'
  * If the order is a pending bank transfer they can submit their payment proof
  * right here. A WhatsApp contact is always available.
  */
+
+// Never show raw database errors to customers. Messages raised by the RPC
+// itself ("We could not find an order …") pass through untouched; anything
+// that smells like an internal Postgres problem becomes a calm, actionable
+// message pointing at WhatsApp support.
+const friendlyTrackingError = (msg) => {
+  const text = String(msg || '')
+  if (/column|relation|does not exist|permission|policy|42703|42501|42P01/i.test(text)) {
+    return 'Order tracking is briefly unavailable — please try again in a minute, or message us on WhatsApp with your order number and we will check it for you right away.'
+  }
+  if (/failed to fetch|network|fetch failed|timeout/i.test(text)) {
+    return 'Network hiccup — please check your connection and try again.'
+  }
+  return text
+}
+
 export default function TrackOrder() {
   const toast = useToast()
   const [whatsapp, setWhatsapp] = useState(SUPPORT_PHONE)
@@ -45,7 +61,7 @@ export default function TrackOrder() {
     const res = await shopService.trackGuestOrder(orderNumber.trim(), phone.trim())
     setLoading(false)
     if (res.error) {
-      setError(res.error)
+      setError(friendlyTrackingError(res.error))
       return
     }
     setOrder(res.data)

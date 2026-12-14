@@ -192,6 +192,12 @@ begin
   )
   returning id into v_order_id;
 
+  -- If the orders_assign_number trigger exists (member_order_product_ids.sql)
+  -- it replaced the placeholder above with the final PO-MT number — read it
+  -- back so the guest confirmation shows a number that actually tracks.
+  select o.order_number into v_order_number
+    from public.orders o where o.id = v_order_id;
+
   -- ── Order items (snapshots, same shape as account checkouts) ────────────
   insert into public.order_items (order_id, product_id, variant_id, variant_label,
                                   product_name, product_sku, unit_price, quantity, subtotal)
@@ -286,7 +292,7 @@ begin
            'unit_price', oi.unit_price,
            'quantity', oi.quantity,
            'subtotal', oi.subtotal
-         ) order by oi.created_at), '[]'::jsonb)
+         ) order by oi.id), '[]'::jsonb)  -- order_items has no created_at column; use the pk
     into v_items
   from public.order_items oi
   where oi.order_id = v_order.id;

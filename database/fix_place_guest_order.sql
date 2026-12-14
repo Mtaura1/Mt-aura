@@ -153,6 +153,11 @@ begin
   )
   returning id into v_order_id;
 
+  -- Read back the FINAL number assigned by the orders_assign_number trigger
+  -- (PO-MT-####-###-####) so the guest sees a number that actually tracks.
+  select o.order_number into v_order_number
+    from public.orders o where o.id = v_order_id;
+
   -- ── Order items (snapshots, same shape as account checkouts) ────────────
   insert into public.order_items (order_id, product_id, variant_id, variant_label,
                                   product_name, product_sku, unit_price, quantity, subtotal)

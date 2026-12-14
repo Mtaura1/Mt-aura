@@ -112,7 +112,10 @@ export default {
         },
         'page-in': {
           '0%': { opacity: '0', transform: 'translateY(16px)' },
-          '100%': { opacity: '1', transform: 'translateY(0)' },
+          // "none" (not translateY(0)) — a persisted transform would keep the
+          // page wrapper acting as the containing block for position:fixed
+          // children (modals, drawers) rendered inside it.
+          '100%': { opacity: '1', transform: 'none' },
         },
         typing: {
           '0%, 60%, 100%': { transform: 'translateY(0)', opacity: '.35' },
