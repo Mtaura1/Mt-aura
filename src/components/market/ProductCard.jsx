@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Heart, ShoppingCart, ImageOff } from 'lucide-react'
 import { RatingStars } from '../shared/RatingStars'
@@ -13,6 +13,11 @@ const FALLBACK_IMG = (seed) => `https://picsum.photos/seed/${encodeURIComponent(
 
 /**
  * Marketplace product card used everywhere on the storefront.
+ *
+ * Video preview: when the product has a video, simply moving the cursor
+ * over the card (or touching it on mobile) starts a silent, looping
+ * preview with NO buttons and NO controls — it plays over the photo and
+ * stops by itself when the cursor leaves or the card scrolls offscreen.
  */
 export function ProductCard({ product, className }) {
   const { addToCart } = useCart()
@@ -20,12 +25,47 @@ export function ProductCard({ product, className }) {
   const toast = useToast()
   const [imgError, setImgError] = useState(false)
   const [adding, setAdding] = useState(false)
+  const [videoPlaying, setVideoPlaying] = useState(false)
+  const rootRef = useRef(null)
+  const videoRef = useRef(null)
 
   const images = Array.isArray(product?.images) ? product.images : []
   const image = !imgError && images[0] ? images[0] : FALLBACK_IMG(product?.name)
   const discount = discountPercent(product?.price, product?.compare_price)
   const wished = product ? isInWishlist(product.id) : false
   const sold = product?.sold_count || 0
+  const videoUrl = String(product?.video_url || '').trim()
+
+  const playVideo = () => {
+    const v = videoRef.current
+    if (v) v.play().catch(() => {})
+  }
+  const stopVideo = () => {
+    const v = videoRef.current
+    if (!v || v.paused) return
+    v.pause()
+    try {
+      v.currentTime = 0
+    } catch {
+      /* resetting the preview is best-effort */
+    }
+  }
+
+  // Pause + reset the preview whenever the card scrolls out of view, so
+  // offscreen cards never keep playing (or downloading) in the background.
+  useEffect(() => {
+    if (!videoUrl || typeof IntersectionObserver === 'undefined') return
+    const el = rootRef.current
+    if (!el) return
+    const io = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting) stopVideo()
+      },
+      { threshold: 0.25 }
+    )
+    io.observe(el)
+    return () => io.disconnect()
+  }, [videoUrl])
 
   const handleAdd = async (e) => {
     e.preventDefault()
@@ -49,7 +89,11 @@ export function ProductCard({ product, className }) {
 
   return (
     <Link
+      ref={rootRef}
       to={`/product/${product.slug}`}
+      onMouseEnter={videoUrl ? playVideo : undefined}
+      onMouseLeave={videoUrl ? stopVideo : undefined}
+      onTouchStart={videoUrl ? playVideo : undefined}
       className={cn(
         'group relative flex flex-col overflow-hidden rounded-2xl border border-ink-100 bg-white shadow-soft transition-all duration-300 hover:-translate-y-1 hover:shadow-card',
         className
@@ -64,6 +108,27 @@ export function ProductCard({ product, className }) {
           onError={() => setImgError(true)}
           className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
         />
+        {/* Silent looping video preview — starts on hover/touch, fades over the photo,
+            completely buttonless (no controls, no download, no picture-in-picture). */}
+        {videoUrl && (
+          <video
+            ref={videoRef}
+            src={videoUrl}
+            muted
+            loop
+            playsInline
+            preload="none"
+            controlsList="nodownload noplaybackrate noremoteplayback"
+            disablePictureInPicture
+            onPlay={() => setVideoPlaying(true)}
+            onPause={() => setVideoPlaying(false)}
+            onContextMenu={(e) => e.preventDefault()}
+            className={cn(
+              'absolute inset-0 h-full w-full object-cover transition-opacity duration-300',
+              videoPlaying ? 'opacity-100' : 'opacity-0'
+            )}
+          />
+        )}
         {imgError && (
           <ImageOff className="absolute right-2 top-2 h-4 w-4 text-ink-300" />
         )}
