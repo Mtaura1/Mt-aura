@@ -391,7 +391,8 @@ create table public.support_coupons (
 
 create table public.notifications (
   id         uuid primary key default gen_random_uuid(),
-  user_id    uuid not null references public.profiles(id) on delete cascade,
+  -- nullable: guest orders have no profile, system events for them must not crash
+  user_id    uuid references public.profiles(id) on delete cascade,
   title      text not null,
   message    text default '',
   type       text not null default 'system',
@@ -1090,14 +1091,19 @@ begin
       auth.uid()
     );
 
-    insert into public.notifications (user_id, title, message, type, link)
-    values (
-      new.customer_id,
-      'Order ' || new.order_number || ' update',
-      'Your order ' || new.order_number || ' is now ' || replace(new.status, '_', ' ') || '.',
-      'order',
-      '/account/orders'
-    );
+    -- Guest orders have customer_id = NULL (no account) — there is nobody to
+    -- notify in-app. Only member orders get a notification; the guest follows
+    -- the order on the /track page instead.
+    if new.customer_id is not null then
+      insert into public.notifications (user_id, title, message, type, link)
+      values (
+        new.customer_id,
+        'Order ' || new.order_number || ' update',
+        'Your order ' || new.order_number || ' is now ' || replace(new.status, '_', ' ') || '.',
+        'order',
+        '/account/orders'
+      );
+    end if;
   end if;
 
   if new.status = 'delivered' and new.delivered_at is null then

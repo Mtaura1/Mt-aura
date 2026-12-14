@@ -291,13 +291,10 @@ export const adminService = {
         .select()
         .single()
       if (error) throw error
-      await supabase.from('notifications').insert({
-        user_id: data.customer_id,
-        title: 'Order update',
-        message: `Your order ${data.order_number} is now ${status.replace('_', ' ')}.`,
-        type: 'order',
-        link: '/account/orders',
-      })
+      // Customer notification is written by the DB trigger (orders_history_log),
+      // which skips guest orders (no account → no notifications.user_id).
+      // Inserting one here too would duplicate member notifications and crash
+      // guest orders with a NOT NULL violation.
       return { data }
     } catch (error) {
       return { error: getErrorMessage(error) }
