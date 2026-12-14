@@ -205,7 +205,9 @@ export default function OrderDetail() {
   const customer = order.customer || {}
   const guestOrder = order.placed_via === 'guest'
   const contactPhone = customer.phone || order.guest_phone || addr.phone || ''
-  const contactEmail = customer.email || ''
+  // Guests type their email into the checkout form — it lands on the shipping
+  // address, so prefer the account email, then the guest-supplied one.
+  const contactEmail = customer.email || addr.email || ''
 
   return (
     <>

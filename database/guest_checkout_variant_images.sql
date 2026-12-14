@@ -82,7 +82,7 @@ declare
   v_total         numeric;
   v_prod          record;
   v_variant       record;
-  v_line          record;
+  v_line          jsonb;   -- jsonb (NOT record) — record ->> text raises "operator does not exist"
   v_qty           integer;
   v_unit          numeric;
   v_line_total    numeric;
@@ -113,7 +113,9 @@ begin
     raise exception 'Your cart is empty.';
   end if;
 
-  for v_line in select * from jsonb_array_elements(p_items) loop
+  -- select the element AS jsonb into the jsonb variable (select * would
+  -- wrap it in a record, and record ->> text is not a valid operator)
+  for v_line in select jsonb_array_elements(p_items) loop
     v_qty := greatest(1, floor(coalesce((v_line->>'quantity')::numeric, 1)));
     if v_line->>'product_id' is null then
       raise exception 'A cart line is missing its product.';
@@ -177,6 +179,7 @@ begin
     jsonb_build_object(
       'full_name', v_name,
       'phone', v_phone,
+      'email', coalesce(nullif(trim(coalesce(p_address->>'email', '')), ''), ''),
       'line1', coalesce(p_address->>'line1', ''),
       'line2', coalesce(p_address->>'line2', ''),
       'city', coalesce(p_address->>'city', ''),

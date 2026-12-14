@@ -795,6 +795,7 @@ export const shopService = {
         p_address: {
           full_name: address.full_name,
           phone: address.phone,
+          email: address.email || '',
           line1: address.line1,
           line2: address.line2 || '',
           city: address.city,

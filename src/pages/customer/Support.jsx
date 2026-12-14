@@ -378,7 +378,7 @@ export default function Support() {
                           : 'rounded-bl-sm border border-ink-100 bg-white text-ink-800'
                       )}
                     >
-                      {m.message}
+                      <p className="whitespace-pre-wrap break-words leading-relaxed">{m.message}</p>
                       {m.attachment_url && <ChatAttachment url={m.attachment_url} mine={mine} />}
                     </div>
                     <p className={cn('mt-1 text-[11px] text-ink-400', mine && 'text-right')}>

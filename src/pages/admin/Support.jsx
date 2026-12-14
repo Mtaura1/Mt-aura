@@ -1121,7 +1121,7 @@ export default function Support() {
               </p>
               {(() => {
                 const phone = orderCtx.customer?.phone || shipAddr.phone || ''
-                const email = orderCtx.customer?.email || ''
+                const email = orderCtx.customer?.email || shipAddr.email || ''
                 return (
                   <>
                     {phone && (
@@ -1352,7 +1352,10 @@ export default function Support() {
           ) : (
             <>
               {/* Thread header */}
-              <div className="animate-slide-down border-b border-ink-100 px-5 py-3.5">
+              {/* Header and composer keep their natural height — only the
+                  message list scrolls, otherwise flex would squash and clip
+                  the header controls (the "cropping text" bug). */}
+              <div className="animate-slide-down shrink-0 border-b border-ink-100 px-5 py-3.5">
                 <div className="flex items-start gap-3">
                   <Button
                     variant="ghost"
@@ -1377,7 +1380,7 @@ export default function Support() {
                         </Badge>
                       )}
                     </div>
-                    <p className="mt-1 truncate text-xs text-ink-500">
+                    <p className="mt-1 break-words text-xs leading-snug text-ink-500">
                       {ticket.user?.full_name || 'Unknown'} · {ticket.user?.email || '—'} · opened {timeAgo(ticket.created_at)}
                     </p>
                   </div>
@@ -1386,7 +1389,7 @@ export default function Support() {
                     onChange={(e) => handleStatusChange(e.target.value)}
                     options={TICKET_STATUSES}
                     aria-label="Ticket status"
-                    className="h-9 w-36 shrink-0 text-sm"
+                    className="h-9 w-36 shrink-0 py-2 text-sm"
                   />
                 </div>
 
@@ -1427,7 +1430,7 @@ export default function Support() {
                             (s.role === 'super_admin' ? ' · super admin' : ''),
                         })),
                       ]}
-                      className="h-8 w-52 text-xs"
+                      className="h-8 w-52 py-2 text-xs"
                     />
                   )}
                 </div>
@@ -1486,7 +1489,7 @@ export default function Support() {
               </div>
 
               {/* Reply box — scripts, refunds and multi-format attachments */}
-              <div className="border-t border-ink-100 p-3.5">
+              <div className="shrink-0 border-t border-ink-100 p-3.5">
                 {/* Auto-suggested script chip */}
                 {suggested && !scriptPanelOpen && (
                   <div className="animate-slide-down mb-2 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 shadow-soft">

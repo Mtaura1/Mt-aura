@@ -50,6 +50,7 @@ const EMPTY_ADDRESS = {
 const GUEST_ADDRESS = {
   ...EMPTY_ADDRESS,
   is_default: undefined,
+  email: '',
   notes: '',
 }
 
@@ -60,6 +61,11 @@ const ADDRESS_RULES = {
   city: (v) => isRequired(v, 'City'),
   postal_code: (v) => isRequired(v, 'Postal code'),
   country: (v) => isRequired(v, 'Country'),
+  // Optional — but when typed it must look like an email, so the store team
+  // can reach the guest by email as well as phone.
+  email: (v) => (v && v.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim())
+    ? 'Enter a valid email (or leave it empty).'
+    : null),
 }
 
 const addressOneLine = (a) =>
@@ -675,6 +681,18 @@ export default function Cart() {
                           value={guestAddr.phone}
                           onChange={(e) => setGuestAddr((f) => ({ ...f, phone: e.target.value }))}
                           placeholder="+92 300 1234567"
+                        />
+                      </Field>
+                      <Field
+                        label="Email (optional)"
+                        error={guestErrors.email}
+                        hint="Add it if you want order updates by email too."
+                      >
+                        <Input
+                          type="email"
+                          value={guestAddr.email}
+                          onChange={(e) => setGuestAddr((f) => ({ ...f, email: e.target.value }))}
+                          placeholder="you@example.com"
                         />
                       </Field>
                       <Field label="Address" required error={guestErrors.line1} className="sm:col-span-2">
