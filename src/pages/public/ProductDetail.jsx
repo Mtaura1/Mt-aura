@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   BadgeCheck, CheckCircle2, ChevronRight, Heart, MessageSquare, Minus, PackageOpen, Play, Plus,
-  RotateCcw, ShieldCheck, ShoppingCart, Sparkles, Truck, Zap,
+  Repeat, RotateCcw, ShieldCheck, ShoppingCart, Sparkles, Truck, Volume2, VolumeX, Zap,
 } from 'lucide-react'
 import { Badge, Button, Card, EmptyState, Field, Input, Modal, Skeleton, Tabs, Textarea } from '../../components/ui'
 import { RatingStars } from '../../components/shared/RatingStars'
@@ -72,6 +72,110 @@ function VideoThumb({ poster, active, onClick }) {
         <span className="mt-0.5 text-[9px] font-bold uppercase tracking-wider">Video</span>
       </span>
     </button>
+  )
+}
+
+/**
+ * Stylish looping product video player.
+ * · Autoplays muted and repeats forever (browser autoplay policy requires
+ *   a muted start — the glass button in the corner turns the sound on).
+ * · Click anywhere to pause / resume — no native control bar.
+ * · Right-click download, playback-speed and picture-in-picture are all
+ *   disabled, so the menu from the native player is gone completely.
+ */
+function StylishVideoPlayer({ src, poster }) {
+  const videoRef = useRef(null)
+  const [paused, setPaused] = useState(false)
+  const [muted, setMuted] = useState(true)
+  const [progress, setProgress] = useState(0)
+
+  // Safety net: if the browser blocks even muted autoplay, surface the
+  // big play button instead of a frozen first frame.
+  useEffect(() => {
+    videoRef.current?.play().catch(() => setPaused(true))
+  }, [src])
+
+  const togglePlay = () => {
+    const v = videoRef.current
+    if (!v) return
+    if (v.paused) v.play().catch(() => {})
+    else v.pause()
+  }
+
+  const toggleMute = (e) => {
+    e.stopPropagation()
+    const v = videoRef.current
+    if (!v) return
+    v.muted = !v.muted
+    setMuted(v.muted)
+  }
+
+  return (
+    <div
+      className="group relative aspect-square w-full cursor-pointer select-none animate-fade-in bg-black"
+      onClick={togglePlay}
+      onContextMenu={(e) => e.preventDefault()}
+      role="button"
+      aria-label="Product video — click to pause or resume"
+    >
+      <video
+        ref={videoRef}
+        src={src}
+        poster={poster || undefined}
+        autoPlay
+        loop
+        muted
+        playsInline
+        preload="auto"
+        controlsList="nodownload noplaybackrate noremoteplayback"
+        disablePictureInPicture
+        onPlay={() => setPaused(false)}
+        onPause={() => setPaused(true)}
+        onTimeUpdate={(e) => {
+          const v = e.currentTarget
+          if (v.duration > 0) setProgress((v.currentTime / v.duration) * 100)
+        }}
+        className="h-full w-full object-contain"
+      >
+        Your browser does not support the video tag.
+      </video>
+
+      {/* soft vignette so the glass controls pop on any scene */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/50 to-transparent" />
+
+      {/* PAUSED — dim the scene + big glassy play button */}
+      {paused && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/35 animate-fade-in">
+          <span className="flex h-20 w-20 items-center justify-center rounded-full bg-white/15 shadow-2xl ring-1 ring-white/40 backdrop-blur-md transition-transform group-hover:scale-105">
+            <Play className="h-9 w-9 fill-white text-white drop-shadow" />
+          </span>
+        </div>
+      )}
+
+      {/* auto-replay badge (bottom-left — top corners belong to stock/color chips) */}
+      <span className="pointer-events-none absolute bottom-5 left-4 flex items-center gap-1.5 rounded-full bg-black/45 px-3 py-1.5 text-[10px] font-bold uppercase tracking-widest text-white/90 ring-1 ring-white/20 backdrop-blur-md">
+        <Repeat className="h-3 w-3" />
+        Auto-replay
+      </span>
+
+      {/* mute / unmute glass button */}
+      <button
+        type="button"
+        onClick={toggleMute}
+        aria-label={muted ? 'Unmute video' : 'Mute video'}
+        className="absolute bottom-5 right-4 flex h-10 w-10 items-center justify-center rounded-full bg-black/45 text-white ring-1 ring-white/25 backdrop-blur-md transition-all hover:scale-105 hover:bg-black/60"
+      >
+        {muted ? <VolumeX className="h-[18px] w-[18px]" /> : <Volume2 className="h-[18px] w-[18px]" />}
+      </button>
+
+      {/* slim glowing progress line */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] bg-white/20">
+        <div
+          className="h-full bg-gradient-to-r from-primary-400 to-primary-600 shadow-[0_0_8px_rgba(147,51,234,0.8)] transition-[width] duration-150 ease-linear"
+          style={{ width: `${progress}%` }}
+        />
+      </div>
+    </div>
   )
 }
 
@@ -438,18 +542,7 @@ export default function ProductDetail() {
           <div>
             <div className="relative overflow-hidden rounded-3xl bg-ink-100 shadow-soft">
               {videoActive && hasVideo ? (
-                <video
-                  key={videoUrl}
-                  src={videoUrl}
-                  controls
-                  autoPlay
-                  playsInline
-                  preload="metadata"
-                  poster={images[0] || undefined}
-                  className="aspect-square w-full animate-fade-in bg-black object-contain"
-                >
-                  Your browser does not support the video tag.
-                </video>
+                <StylishVideoPlayer src={videoUrl} poster={images[0]} />
               ) : (
                 <img
                   key={mainSrc}
