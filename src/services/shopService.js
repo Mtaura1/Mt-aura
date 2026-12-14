@@ -659,15 +659,25 @@ export const shopService = {
       let { data, error } = await supabase
         .from('support_tickets')
         .select(
-          '*, order:orders(id, order_number, total, status, payment_status, created_at, tracking_number, carrier), messages:support_messages(*, sender:profiles(full_name, role, avatar_url))'
+          '*, user:profiles!support_tickets_user_id_fkey(full_name, email), assignee:profiles!support_tickets_assigned_to_fkey(full_name, role, avatar_url), order:orders(id, order_number, total, status, payment_status, created_at, tracking_number, carrier), messages:support_messages(*, sender:profiles(full_name, role, avatar_url))'
         )
         .eq('id', ticketId)
         .single()
-      // Migration not applied yet → retry without the order embed.
+      // Migration/embed not applied yet → retry without the new embeds.
       if (error && /relationship|orders/i.test(error.message || '')) {
         ;({ data, error } = await supabase
           .from('support_tickets')
-          .select('*, messages:support_messages(*, sender:profiles(full_name, role, avatar_url))')
+          .select(
+            '*, messages:support_messages(*, sender:profiles(full_name, role, avatar_url))'
+          )
+          .eq('id', ticketId)
+          .single())
+      } else if (error && /assignee|assigned_to/i.test(error.message || '')) {
+        ;({ data, error } = await supabase
+          .from('support_tickets')
+          .select(
+            '*, order:orders(id, order_number, total, status, payment_status, created_at, tracking_number, carrier), messages:support_messages(*, sender:profiles(full_name, role, avatar_url))'
+          )
           .eq('id', ticketId)
           .single())
       }

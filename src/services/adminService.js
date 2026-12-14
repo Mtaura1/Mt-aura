@@ -245,11 +245,13 @@ export const adminService = {
     try {
       let query = supabase
         .from('orders')
-        .select('*, customer:profiles(full_name, email)', { count: 'exact' })
+        .select('*, customer:profiles(full_name, email), placed_via, guest_phone, shipping_address', { count: 'exact' })
       if (status) query = query.eq('status', status)
       if (paymentStatus) query = query.eq('payment_status', paymentStatus)
       if (search) {
-        query = query.or(`order_number.ilike.%${search}%,customer.full_name.ilike.%${search}%`)
+        query = query.or(
+          `order_number.ilike.%${search}%,customer.full_name.ilike.%${search}%,guest_phone.ilike.%${search}%`
+        )
       }
       query = query.order('created_at', { ascending: false })
       const { data, count, error } = await query.range((page - 1) * perPage, page * perPage - 1)
@@ -468,27 +470,28 @@ export const adminService = {
   },
 
   // ── Support ─────────────────────────────────────────────────────────────
-  async listTickets({ page = 1, perPage = 10, status = '', search = '' } = {}) {
+  async listTickets({ page = 1, perPage = 10, status = '', search = '', assignment = '', myId = '' } = {}) {
     try {
-      let query = supabase
-        .from('support_tickets')
-        .select(
-          '*, user:profiles!support_tickets_user_id_fkey(full_name, email, role), order:orders(order_number, total, status)',
-          { count: 'exact' }
-        )
-      if (status) query = query.eq('status', status)
-      if (search) query = query.or(`subject.ilike.%${search}%,message.ilike.%${search}%`)
-      query = query.order('created_at', { ascending: false })
-      let { data, count, error } = await query.range((page - 1) * perPage, page * perPage - 1)
-      // Migration not applied yet → retry without the order embed.
-      if (error && /relationship|orders/i.test(error.message || '')) {
-        query = supabase
+      const build = (withAssignee) => {
+        let q = supabase
           .from('support_tickets')
-          .select('*, user:profiles!support_tickets_user_id_fkey(full_name, email, role)', { count: 'exact' })
-        if (status) query = query.eq('status', status)
-        if (search) query = query.or(`subject.ilike.%${search}%,message.ilike.%${search}%`)
-        query = query.order('created_at', { ascending: false })
-        ;({ data, count, error } = await query.range((page - 1) * perPage, page * perPage - 1))
+          .select(
+            withAssignee
+              ? '*, user:profiles!support_tickets_user_id_fkey(full_name, email, role), assignee:profiles!support_tickets_assigned_to_fkey(id, full_name, email, role, avatar_url), order:orders(order_number, total, status)'
+              : '*, user:profiles!support_tickets_user_id_fkey(full_name, email, role), order:orders(order_number, total, status)',
+            { count: 'exact' }
+          )
+        if (status) q = q.eq('status', status)
+        if (assignment === 'queue') q = q.is('assigned_to', null)
+        if (assignment === 'mine') q = q.eq('assigned_to', myId || '00000000-0000-0000-0000-000000000000')
+        if (search) q = q.or(`subject.ilike.%${search}%,message.ilike.%${search}%`)
+        // Queue first (unassigned oldest→newest handled by RLS + sort), newest activity first
+        return q.order('created_at', { ascending: false }).range((page - 1) * perPage, page * perPage - 1)
+      }
+      let { data, count, error } = await build(true)
+      // Migration/embed not applied yet → retry without the assignee or order embed.
+      if (error && /relationship|orders|assigned_to_fkey/i.test(error.message || '')) {
+        ;({ data, count, error } = await build(false))
       }
       if (error) throw error
       return {
@@ -498,6 +501,40 @@ export const adminService = {
       }
     } catch (error) {
       return { items: [], total: 0, pages: 1, error: getErrorMessage(error) }
+    }
+  },
+
+  /** Active staff members for the "assign chat" dropdown. */
+  async listStaff() {
+    try {
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('id, full_name, email, role, avatar_url')
+        .in('role', ['admin', 'super_admin'])
+        .eq('status', 'active')
+        .order('full_name', { ascending: true })
+      if (error) throw error
+      return { data: data || [] }
+    } catch (error) {
+      return { data: [], error: getErrorMessage(error) }
+    }
+  },
+
+  /** Assign / claim / release a support chat via the queue dispatcher RPC. */
+  async assignTicket(ticketId, assigneeId = null) {
+    try {
+      const { data, error } = await supabase.rpc('assign_support_ticket', {
+        p_ticket_id: ticketId,
+        p_assignee: assigneeId,
+      })
+      if (error) throw error
+      return { data }
+    } catch (error) {
+      const msg = error?.message || String(error)
+      if (/function .*assign_support_ticket.*does not exist|schema cache/i.test(msg)) {
+        return { error: 'Run database/support_assignment_queue.sql in Supabase to enable chat assignment.' }
+      }
+      return { error: getErrorMessage(error) }
     }
   },
 

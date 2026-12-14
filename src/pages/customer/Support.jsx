@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  ArrowLeft, MessageSquare, Package, Paperclip, Plus, Send, Ticket, X, XCircle,
+  ArrowLeft, Clock, MessageSquare, Package, Paperclip, Plus, Send, Ticket, X, XCircle,
 } from 'lucide-react'
 import {
   Badge, Button, Card, ConfirmDialog, EmptyState, Field, Input, Modal, PageHeader,
@@ -101,7 +101,7 @@ export default function Support() {
         setThread((prev) => {
           const prevCount = prev?.messages?.length || 0
           const nextCount = res.data.messages?.length || 0
-          if (nextCount !== prevCount || res.data.status !== prev?.status) return res.data
+          if (nextCount !== prevCount || res.data.status !== prev?.status || res.data.assigned_to !== prev?.assigned_to) return res.data
           return prev // keep state identity — avoids re-render churn
         })
       }
@@ -310,6 +310,18 @@ export default function Support() {
               <p className="mt-0.5 text-xs text-ink-400">
                 {thread.category} · opened {timeAgo(thread.created_at)}
               </p>
+              {thread.assignee?.full_name ? (
+                <span className="mt-1.5 inline-flex items-center gap-1.5 rounded-full bg-customer-softer px-2 py-0.5 text-[10px] font-bold text-customer-dark">
+                  <span className="flex h-4 w-4 items-center justify-center rounded-full bg-customer text-[8px] font-extrabold text-white">
+                    {initials(thread.assignee.full_name)}
+                  </span>
+                  Served by {thread.assignee.full_name}
+                </span>
+              ) : (
+                <span className="mt-1.5 inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-600 ring-1 ring-amber-200">
+                  <Clock className="h-3 w-3" /> Connecting you to an agent…
+                </span>
+              )}
             </div>
             <StatusBadge value={thread.status} map={TICKET_STATUS_MAP} />
             {thread.status !== 'closed' && (

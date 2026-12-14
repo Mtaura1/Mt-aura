@@ -102,12 +102,25 @@ export default function Orders() {
     {
       key: 'customer',
       label: 'Customer',
-      render: (o) => (
-        <div className="min-w-0">
-          <p className="truncate font-medium text-ink-700">{o.customer?.full_name || 'Guest'}</p>
-          <p className="truncate text-xs text-ink-400">{o.customer?.email || '—'}</p>
-        </div>
-      ),
+      render: (o) => {
+        const guest = o.placed_via === 'guest'
+        const name = o.customer?.full_name || o.shipping_address?.full_name || (guest ? 'Guest order' : '—')
+        return (
+          <div className="min-w-0">
+            <p className="flex items-center gap-1.5 truncate font-medium text-ink-700">
+              <span className="truncate">{name}</span>
+              {guest && (
+                <span className="shrink-0 rounded-full bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold text-amber-700 ring-1 ring-amber-200">
+                  GUEST
+                </span>
+              )}
+            </p>
+            <p className="truncate text-xs text-ink-400">
+              {o.customer?.email || (guest ? o.guest_phone || o.shipping_address?.phone || 'no contact on file' : '—')}
+            </p>
+          </div>
+        )
+      },
     },
     {
       key: 'payment',

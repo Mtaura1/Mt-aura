@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react'
-import { BookOpen, Search, Settings2, Sparkles, X, Zap } from 'lucide-react'
+import { BookOpen, Search, Settings2, Sparkles, Wand2, X, Zap } from 'lucide-react'
 import { Badge, Button, EmptyState, Input, Skeleton } from '../ui'
 import { cn } from '../../utils/format'
-import { matchScriptScore } from './scriptVars'
+import { fillScriptVars, matchScriptScore } from './scriptVars'
 
 export const SCRIPT_ICON_CLASS = {
   message: 'bg-sky-50 text-sky-600 ring-sky-200',
@@ -24,6 +24,7 @@ export default function ScriptPanel({
   loading = false,
   unavailable = false,
   contextText = '',
+  vars = {},
   onPick,
   onManage,
   onClose,
@@ -171,8 +172,13 @@ export default function ScriptPanel({
                       )}
                     </span>
                     <span className="mt-0.5 line-clamp-2 block whitespace-pre-wrap text-[11px] leading-relaxed text-ink-400">
-                      {s.body}
+                      {fillScriptVars(s.body, vars) || s.body}
                     </span>
+                    {/\{\w+\}/.test(fillScriptVars(s.body, vars)) && (
+                      <span className="mt-1 inline-flex items-center gap-1 rounded-md bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold text-amber-600 ring-1 ring-amber-200">
+                        <Wand2 className="h-2.5 w-2.5" /> some details still need typing
+                      </span>
+                    )}
                   </span>
                   <span className="mt-0.5 shrink-0">
                     <Badge color="indigo" className="!text-[9px]">{s.category}</Badge>
@@ -187,7 +193,7 @@ export default function ScriptPanel({
       {/* Footer */}
       <div className="flex items-center justify-between gap-2 border-t border-ink-100 bg-ink-50/60 px-3.5 py-2">
         <p className="text-[10px] text-ink-400">
-          Placeholders like {'{customer_name}'} and {'{order_number}'} are filled with this conversation's details.
+          Previews show the real customer, order and amount for THIS conversation — nothing to retype.
         </p>
         <Button size="xs" variant="ghost" onClick={onManage}>
           <Settings2 className="h-3.5 w-3.5" /> Manage scripts

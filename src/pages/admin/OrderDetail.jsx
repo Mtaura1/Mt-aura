@@ -16,6 +16,7 @@ import {
   ClipboardList,
   Home,
   Printer,
+  User,
 } from 'lucide-react'
 import {
   Card,
@@ -202,6 +203,9 @@ export default function OrderDetail() {
   const flowIdx = ORDER_FLOW.indexOf(order.status)
   const cancelled = order.status === 'cancelled'
   const customer = order.customer || {}
+  const guestOrder = order.placed_via === 'guest'
+  const contactPhone = customer.phone || order.guest_phone || addr.phone || ''
+  const contactEmail = customer.email || ''
 
   return (
     <>
@@ -323,24 +327,54 @@ export default function OrderDetail() {
 
           {/* Customer */}
           <Card>
-            <CardHeader title="Customer" />
+            <CardHeader
+              title="Customer"
+              subtitle={guestOrder ? 'Guest checkout — no account was created for this order' : undefined}
+            />
             <div className="space-y-4 p-5">
               <div className="flex items-center gap-3">
                 {customer.avatar_url ? (
                   <img src={customer.avatar_url} alt="" className="h-11 w-11 rounded-full object-cover" />
+                ) : guestOrder ? (
+                  <span className="flex h-11 w-11 items-center justify-center rounded-full bg-amber-100 text-amber-600">
+                    <User className="h-5 w-5" />
+                  </span>
                 ) : (
                   <span className="flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-br from-admin to-admin-dark text-sm font-bold text-white">
                     {initials(customer.full_name)}
                   </span>
                 )}
                 <div className="min-w-0">
-                  <p className="truncate font-bold text-ink-900">{customer.full_name || 'Guest'}</p>
-                  <p className="flex items-center gap-1.5 truncate text-sm text-ink-500">
-                    <Mail className="h-3.5 w-3.5 shrink-0" /> {customer.email || '—'}
+                  <p className="flex items-center gap-2 truncate font-bold text-ink-900">
+                    {customer.full_name || addr.full_name || 'Guest order'}
+                    {guestOrder && (
+                      <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-700 ring-1 ring-amber-200">
+                        Guest · placed without login
+                      </span>
+                    )}
                   </p>
-                  {customer.phone && (
+                  {contactEmail ? (
+                    <p className="flex items-center gap-1.5 truncate text-sm text-ink-500">
+                      <Mail className="h-3.5 w-3.5 shrink-0" />
+                      <a className="truncate hover:text-admin hover:underline" href={`mailto:${contactEmail}?subject=${encodeURIComponent(`Your MT Aura order ${order.order_number}`)}`}>
+                        {contactEmail}
+                      </a>
+                    </p>
+                  ) : (
+                    <p className="flex items-center gap-1.5 truncate text-sm text-ink-400">
+                      <Mail className="h-3.5 w-3.5 shrink-0" /> No email on file — contact by phone below
+                    </p>
+                  )}
+                  {contactPhone && (
                     <p className="flex items-center gap-1.5 text-sm text-ink-500">
-                      <Phone className="h-3.5 w-3.5 shrink-0" /> {customer.phone}
+                      <Phone className="h-3.5 w-3.5 shrink-0" /> {contactPhone}
+                      <a
+                        href={`tel:${contactPhone.replace(/\s+/g, '')}`}
+                        className="rounded-md p-0.5 text-ink-400 transition hover:bg-ink-100 hover:text-emerald-600"
+                        title="Call customer"
+                      >
+                        <Phone className="h-3 w-3" />
+                      </a>
                     </p>
                   )}
                 </div>
