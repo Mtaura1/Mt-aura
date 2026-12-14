@@ -5,6 +5,30 @@ import { marketService } from './marketService'
 const FALLBACK_SETTINGS = { shipping_fee: 250, free_shipping_threshold: 5000, tax_rate: 5 }
 
 /**
+ * Chat attachment policy — shared by the support inbox (admin) and the
+ * customer Support Center. MIME types accepted in the chat-attachments bucket.
+ */
+export const CHAT_ATTACHMENT_TYPES = {
+  'image/jpeg': 'image',
+  'image/png': 'image',
+  'image/webp': 'image',
+  'image/gif': 'image',
+  'application/pdf': 'pdf',
+  'application/msword': 'doc',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'doc',
+  'application/vnd.ms-excel': 'sheet',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'sheet',
+  'text/csv': 'sheet',
+  'text/plain': 'text',
+  'application/zip': 'archive',
+  'application/x-zip-compressed': 'archive',
+}
+export const CHAT_ATTACHMENT_MAX_MB = 10
+/** `accept` attribute for the chat file inputs (admin + customer). */
+export const CHAT_ATTACHMENT_ACCEPT =
+  'image/jpeg,image/png,image/webp,image/gif,.jpg,.jpeg,.png,.webp,.gif,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.zip'
+
+/**
  * Customer shopping service — cart, wishlist, addresses, orders,
  * returns, reviews, notifications and support tickets.
  */
@@ -676,18 +700,25 @@ export const shopService = {
 
   /**
    * Upload a chat attachment to the chat-attachments bucket (folder = uid).
+   * Multi-format: images, PDF, Word, Excel, CSV, TXT and ZIP. The original
+   * filename is preserved inside the storage path so it can be shown back.
    * Returns the public URL, ready to be attached to a support_message row.
    */
   async uploadChatAttachment(userId, file) {
     try {
-      if (!file.type.startsWith('image/')) {
-        return { error: 'Only image attachments are supported right now.' }
+      if (!file) return { error: 'Choose a file first.' }
+      if (!CHAT_ATTACHMENT_TYPES[file.type]) {
+        return { error: 'Unsupported file type — use an image, PDF, Word, Excel, CSV, TXT or ZIP file.' }
       }
-      if (file.size > 5 * 1024 * 1024) {
-        return { error: 'Attachment is larger than 5 MB.' }
+      if (file.size > CHAT_ATTACHMENT_MAX_MB * 1024 * 1024) {
+        return { error: `Attachment is larger than ${CHAT_ATTACHMENT_MAX_MB} MB.` }
       }
-      const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg'
-      const path = `${userId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`
+      const ext = file.name.split('.').pop()?.toLowerCase() || 'bin'
+      const safeName = (file.name || `attachment.${ext}`)
+        .replace(/[^\w.()-]+/g, '_')
+        .replace(/_+/g, '_')
+        .slice(0, 80)
+      const path = `${userId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${safeName}`
       const { error: upErr } = await supabase.storage
         .from('chat-attachments')
         .upload(path, file, { cacheControl: '3600', upsert: false })

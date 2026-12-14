@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import {
   BadgeCheck, Banknote, ChevronLeft, ClipboardList, Copy, CreditCard, Gift, Home, Inbox,
   LifeBuoy, Link2, MessageSquare, Package, PackageCheck, Paperclip, Phone, Search, Send,
-  ShoppingBag, Ticket, Truck, Unlink, X, Image as ImageIcon,
+  ShoppingBag, Sparkles, Ticket, Truck, Unlink, X, Zap,
 } from 'lucide-react'
 import {
   Badge,
@@ -21,8 +21,19 @@ import {
   Tabs,
   Textarea,
 } from '../../components/ui'
+import {
+  ChatAttachment,
+  PendingAttachmentChip,
+  RefundDialog,
+  ScriptManager,
+  ScriptPanel,
+  TypingDots,
+  buildScriptVars,
+  fillScriptVars,
+  matchScriptScore,
+} from '../../components/support'
 import { adminService } from '../../services/adminService'
-import { shopService } from '../../services/shopService'
+import { CHAT_ATTACHMENT_ACCEPT, shopService } from '../../services/shopService'
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../context/ToastContext'
 import { cn, formatDateTime, formatPrice, initials, timeAgo } from '../../utils/format'
@@ -49,6 +60,21 @@ const STEP_ICONS = {
 }
 
 const EMPTY_COUPON = { type: 'fixed', value: '', minSubtotal: '0', validDays: '14', note: '' }
+
+// Fallback templates used when the script library has no match
+// (e.g. before the support_chat_power_pack.sql migration is applied).
+const FALLBACK_REFUND_SCRIPT = {
+  id: 'fallback-refund',
+  title: 'Refund initiated',
+  body:
+    'Good news, {customer_name} — I have initiated a refund of {amount} for order {order_number}. It is now with our refunds team and you will receive a confirmation as soon as it is completed. Thank you for your patience.',
+}
+const FALLBACK_COUPON_SCRIPT = {
+  id: 'fallback-coupon',
+  title: 'Goodwill coupon sent',
+  body:
+    'We are truly sorry about the experience, {customer_name}. As a goodwill gesture I have issued you a personal, single-use coupon: {coupon_code}. Apply it at checkout on your next order.',
+}
 
 /** Mini animated stepper used inside the order context panel. */
 function MiniStepper({ status }) {
@@ -131,6 +157,17 @@ export default function Support() {
   const [issuedCoupons, setIssuedCoupons] = useState([])
   const [justIssued, setJustIssued] = useState(null)
 
+  // ── Script library + refund state ──────────────────────────────────────
+  const [scripts, setScripts] = useState([])
+  const [scriptsLoading, setScriptsLoading] = useState(true)
+  const [scriptsUnavailable, setScriptsUnavailable] = useState(false)
+  const [scriptPanelOpen, setScriptPanelOpen] = useState(false)
+  const [managerOpen, setManagerOpen] = useState(false)
+  const [refundOpen, setRefundOpen] = useState(false)
+  const [orderRefunds, setOrderRefunds] = useState([])
+  const [dismissed, setDismissed] = useState([])
+  const [lastIssued, setLastIssued] = useState(null) // { couponCode, refundAmount }
+
   useEffect(() => {
     const t = setTimeout(() => setDebounced(search.trim()), 350)
     return () => clearTimeout(t)
@@ -171,6 +208,27 @@ export default function Support() {
     setIssuedCoupons(res.data || [])
   }, [])
 
+  const loadOrderRefunds = useCallback(async (orderId) => {
+    const res = await adminService.listOrderRefunds(orderId)
+    setOrderRefunds(res.data || [])
+  }, [])
+
+  const loadScripts = useCallback(async () => {
+    setScriptsLoading(true)
+    const res = await adminService.listSupportScripts({ activeOnly: false })
+    setScriptsLoading(false)
+    if (res.error) {
+      setScriptsUnavailable(true)
+      return
+    }
+    setScriptsUnavailable(false)
+    setScripts(res.data || [])
+  }, [])
+
+  useEffect(() => {
+    loadScripts()
+  }, [loadScripts])
+
   const loadThread = useCallback(
     async (ticketId) => {
       setThreadLoading(true)
@@ -184,10 +242,12 @@ export default function Support() {
       if (res.data.order?.id) {
         loadOrderCtx(res.data.order.id)
         loadIssuedCoupons(res.data)
+        loadOrderRefunds(res.data.order.id)
       } else {
         setOrderCtx(null)
         setOrderHistory([])
         setIssuedCoupons([])
+        setOrderRefunds([])
         // fetch that customer's orders so the agent can link one
         if (res.data.user_id) {
           const o = await adminService.getCustomerOrders(res.data.user_id, 20)
@@ -195,7 +255,7 @@ export default function Support() {
         }
       }
     },
-    [toast, loadOrderCtx, loadIssuedCoupons]
+    [toast, loadOrderCtx, loadIssuedCoupons, loadOrderRefunds]
   )
 
   const selectTicket = (t) => {
@@ -204,6 +264,10 @@ export default function Support() {
     setReply('')
     setOrderCtx(null)
     setJustIssued(null)
+    setOrderRefunds([])
+    setScriptPanelOpen(false)
+    setDismissed([])
+    setLastIssued(null)
     loadThread(t.id)
   }
 
@@ -411,12 +475,80 @@ export default function Support() {
     }
     setJustIssued(res.data)
     toast.success(`Coupon ${res.data.code} issued & customer notified.`)
+    setLastIssued((prev) => ({ ...prev, couponCode: res.data.code }))
+    applyScript(scriptFor('coupon'), { coupon_code: res.data.code })
+    toast.info('Coupon script loaded into your reply — review and send.')
     loadIssuedCoupons(ticket)
   }
 
   const messages = Array.isArray(ticket?.messages)
     ? [...ticket.messages].sort((a, b) => new Date(a.created_at) - new Date(b.created_at))
     : []
+
+  // ── Script intelligence: score the library against this conversation ───
+  const activeScripts = scripts.filter((s) => s.is_active !== false)
+  const contextText = [
+    ticket?.subject,
+    ticket?.category,
+    ...messages.filter((m) => !m.is_staff).slice(-6).map((m) => m.message),
+  ]
+    .filter(Boolean)
+    .join('\n')
+    .toLowerCase()
+
+  const rankedScripts = activeScripts
+    .map((s) => ({ ...s, score: matchScriptScore(s, contextText) }))
+    .sort((a, b) => b.score - a.score || (a.sort_order || 0) - (b.sort_order || 0))
+  const suggested = rankedScripts.find((s) => s.score >= 2 && !dismissed.includes(s.id))
+
+  /** Best matching library script for an event, with a safe fallback. */
+  const scriptFor = (kind) => {
+    if (kind === 'refund') {
+      return (
+        activeScripts.find(
+          (s) =>
+            s.category === 'Refund & returns' &&
+            /refund/i.test(`${s.title} ${(s.trigger_keywords || []).join(' ')}`)
+        ) ||
+        activeScripts.find((s) => /refund/i.test(s.title)) ||
+        FALLBACK_REFUND_SCRIPT
+      )
+    }
+    return activeScripts.find((s) => s.category === 'Coupon') || FALLBACK_COUPON_SCRIPT
+  }
+
+  /** Fill a script's placeholders from this conversation and load it into the reply box. */
+  const applyScript = (script, extraVars = {}) => {
+    if (!script) return
+    const vars = buildScriptVars({
+      ticket,
+      order: orderCtx,
+      extra: {
+        coupon_code: lastIssued?.couponCode || '',
+        amount: lastIssued?.refundAmount ? formatPrice(lastIssued.refundAmount) : '',
+        ...extraVars,
+      },
+    })
+    const text = fillScriptVars(script.body, vars)
+    setReply((prev) => (prev.trim() ? `${text}\n\n${prev}` : text))
+    if (script.id && !String(script.id).startsWith('fallback')) {
+      adminService.bumpSupportScriptUsage(script.id)
+    }
+  }
+
+  const handleScriptPick = (script) => {
+    applyScript(script)
+    setScriptPanelOpen(false)
+    toast.info(`Script "${script.title}" inserted — check the placeholders and send.`)
+  }
+
+  /** After a refund is issued, auto-load the refund script into the reply box. */
+  const handleRefundIssued = (refund) => {
+    setLastIssued((prev) => ({ ...prev, refundAmount: refund.amount }))
+    applyScript(scriptFor('refund'), { amount: formatPrice(refund.amount) })
+    toast.info('Refund script loaded into your reply — review and send.')
+    if (orderCtx?.id) loadOrderRefunds(orderCtx.id)
+  }
 
   const orderItems = orderCtx?.items || []
   const payment = Array.isArray(orderCtx?.payment) ? orderCtx.payment[0] : orderCtx?.payment
@@ -728,6 +860,15 @@ export default function Support() {
                 <Button size="xs" fullWidth onClick={openCouponModal} className="!bg-emerald-600 hover:!bg-emerald-700">
                   <Gift className="h-3.5 w-3.5" /> Issue coupon for this order
                 </Button>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  fullWidth
+                  onClick={() => setRefundOpen(true)}
+                  className="!border-teal-300 !text-teal-700 hover:!bg-teal-50"
+                >
+                  <Banknote className="h-3.5 w-3.5" /> Issue refund for this order
+                </Button>
               </div>
             </div>
 
@@ -782,6 +923,45 @@ export default function Support() {
                           <Badge color="red" className="!text-[9px]">Expired</Badge>
                         ) : (
                           <Badge color="green" className="!text-[9px]">Active</Badge>
+                        )}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            {/* Refunds issued on this order */}
+            <div>
+              <p className="mb-2 text-[10px] font-bold uppercase tracking-widest text-ink-400">
+                Refunds on this order ({orderRefunds.length})
+              </p>
+              {orderRefunds.length === 0 ? (
+                <p className="rounded-lg bg-ink-50 px-3 py-2 text-[11px] text-ink-400">
+                  No refunds recorded for this order yet.
+                </p>
+              ) : (
+                <ul className="space-y-1.5">
+                  {orderRefunds.map((r) => (
+                    <li key={r.id} className="animate-pop-in flex items-center gap-2 rounded-lg bg-ink-50 px-2.5 py-2">
+                      <Banknote
+                        className={cn(
+                          'h-3.5 w-3.5',
+                          r.status === 'completed'
+                            ? 'text-emerald-500'
+                            : r.status === 'rejected'
+                              ? 'text-red-400'
+                              : 'text-amber-500'
+                        )}
+                      />
+                      <span className="text-[11px] font-bold text-ink-800">{formatPrice(r.amount)}</span>
+                      <span className="ml-auto">
+                        {r.status === 'completed' ? (
+                          <Badge color="green" className="!text-[9px]">Completed</Badge>
+                        ) : r.status === 'rejected' ? (
+                          <Badge color="red" className="!text-[9px]">Rejected</Badge>
+                        ) : (
+                          <Badge color="yellow" className="!text-[9px]">Pending payout</Badge>
                         )}
                       </span>
                     </li>
@@ -987,10 +1167,14 @@ export default function Support() {
                 {messages.length === 0 && (
                   <p className="py-6 text-center text-sm text-ink-400">No messages in this thread yet.</p>
                 )}
-                {messages.map((m) => {
+                {messages.map((m, i) => {
                   const staff = !!m.is_staff
                   return (
-                    <div key={m.id} className={cn('flex items-end gap-2', staff ? 'justify-end' : 'justify-start')}>
+                    <div
+                      key={m.id}
+                      className={cn('animate-pop-in flex items-end gap-2', staff ? 'justify-end' : 'justify-start')}
+                      style={{ animationDelay: `${Math.min(i * 30, 240)}ms` }}
+                    >
                       {!staff && (
                         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ink-200 text-[11px] font-bold text-ink-600">
                           {initials(m.sender?.full_name)}
@@ -1009,36 +1193,58 @@ export default function Support() {
                           <span className="font-medium normal-case text-ink-400">{timeAgo(m.created_at)}</span>
                         </p>
                         <p className="whitespace-pre-wrap leading-relaxed">{m.message}</p>
-                        {m.attachment_url && (
-                          <a href={m.attachment_url} target="_blank" rel="noreferrer" className="mt-2 block">
-                            <img
-                              src={m.attachment_url}
-                              alt="Attachment"
-                              className="max-h-48 rounded-xl border border-ink-200 object-cover"
-                            />
-                          </a>
-                        )}
+                        {m.attachment_url && <ChatAttachment url={m.attachment_url} mine={staff} />}
                       </div>
                     </div>
                   )
                 })}
+                {(sending || uploadingAttachment) && <TypingDots />}
               </div>
 
-              {/* Reply box */}
+              {/* Reply box — scripts, refunds and multi-format attachments */}
               <div className="border-t border-ink-100 p-4">
-                {pendingAttachment && (
-                  <div className="mb-2 flex items-center gap-2 rounded-xl bg-ink-50 px-3 py-2">
-                    <ImageIcon className="h-4 w-4 text-ink-400" />
-                    <span className="flex-1 truncate text-xs text-ink-500">{pendingAttachment.name}</span>
+                {/* Auto-suggested script chip */}
+                {suggested && !scriptPanelOpen && (
+                  <div className="animate-slide-down mb-2 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 shadow-soft">
+                    <Sparkles className="h-4 w-4 shrink-0 text-emerald-600" />
+                    <p className="min-w-0 flex-1 truncate text-xs font-semibold text-emerald-800">
+                      Suggested script: <span className="font-extrabold">{suggested.title}</span>
+                    </p>
+                    <Button size="xs" onClick={() => handleScriptPick(suggested)}>
+                      Insert
+                    </Button>
                     <button
                       type="button"
-                      onClick={() => setPendingAttachment(null)}
-                      className="text-ink-400 hover:text-red-500"
-                      aria-label="Remove attachment"
+                      onClick={() => setDismissed((d) => [...d, suggested.id])}
+                      className="rounded-md p-1 text-emerald-500 transition hover:bg-emerald-100"
+                      aria-label="Dismiss suggestion"
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
                   </div>
+                )}
+
+                {/* Script library panel */}
+                <ScriptPanel
+                  open={scriptPanelOpen}
+                  scripts={activeScripts}
+                  loading={scriptsLoading}
+                  unavailable={scriptsUnavailable}
+                  contextText={contextText}
+                  onPick={handleScriptPick}
+                  onManage={() => {
+                    setScriptPanelOpen(false)
+                    setManagerOpen(true)
+                  }}
+                  onClose={() => setScriptPanelOpen(false)}
+                />
+
+                {pendingAttachment && (
+                  <PendingAttachmentChip
+                    file={pendingAttachment}
+                    uploading={uploadingAttachment}
+                    onRemove={() => setPendingAttachment(null)}
+                  />
                 )}
                 <Textarea
                   rows={3}
@@ -1053,20 +1259,57 @@ export default function Support() {
                   }}
                 />
                 <div className="mt-3 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <label
-                      className="flex cursor-pointer items-center gap-1.5 text-[11px] font-semibold text-ink-500 transition hover:text-admin"
-                      title="Attach an image (stored in the chat-attachments bucket)"
+                      className="flex cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1.5 text-[11px] font-semibold text-ink-500 transition hover:bg-ink-100 hover:text-admin"
+                      title="Attach a file — images, PDF, Word, Excel, CSV, TXT or ZIP (up to 10 MB)"
                     >
-                      <Paperclip className="h-3.5 w-3.5" /> Attach image
+                      <Paperclip className="h-3.5 w-3.5" /> Attach file
                       <input
                         type="file"
-                        accept="image/*"
+                        accept={CHAT_ATTACHMENT_ACCEPT}
                         className="hidden"
                         onChange={(e) => setPendingAttachment(e.target.files?.[0] || null)}
                       />
                     </label>
-                    <p className="flex items-center gap-1.5 text-[11px] text-ink-400">
+                    <button
+                      type="button"
+                      onClick={() => setScriptPanelOpen((o) => !o)}
+                      className={cn(
+                        'flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-[11px] font-bold transition',
+                        scriptPanelOpen
+                          ? 'bg-admin text-white shadow-pop'
+                          : 'text-admin hover:bg-admin-softer'
+                      )}
+                      title="Script library — one-click reply templates"
+                    >
+                      <Zap className="h-3.5 w-3.5" /> Scripts
+                      {activeScripts.length > 0 && (
+                        <span
+                          className={cn(
+                            'rounded-full px-1.5 py-0.5 text-[9px] font-extrabold',
+                            scriptPanelOpen ? 'bg-white/25 text-white' : 'bg-admin-softer text-admin-dark'
+                          )}
+                        >
+                          {activeScripts.length}
+                        </span>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRefundOpen(true)}
+                      disabled={!orderCtx}
+                      className={cn(
+                        'flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-[11px] font-bold transition',
+                        orderCtx
+                          ? 'text-teal-700 hover:bg-teal-50'
+                          : 'cursor-not-allowed text-ink-300'
+                      )}
+                      title={orderCtx ? 'Issue a refund for the linked order' : 'Link an order to this ticket first'}
+                    >
+                      <Banknote className="h-3.5 w-3.5" /> Refund
+                    </button>
+                    <p className="hidden items-center gap-1.5 text-[11px] text-ink-400 sm:flex">
                       <MessageSquare className="h-3.5 w-3.5" /> Replies appear to the customer instantly.
                     </p>
                   </div>
@@ -1088,6 +1331,26 @@ export default function Support() {
       </div>
 
       {couponModal}
+
+      {/* Refund dialog — issue refunds right from the conversation */}
+      <RefundDialog
+        open={refundOpen}
+        onClose={() => setRefundOpen(false)}
+        orderCtx={orderCtx}
+        ticketId={ticket?.id || null}
+        staffId={user?.id}
+        onIssued={handleRefundIssued}
+      />
+
+      {/* Script library manager */}
+      <ScriptManager
+        open={managerOpen}
+        onClose={() => setManagerOpen(false)}
+        scripts={scripts}
+        loading={scriptsLoading}
+        isSuperAdmin={profile?.role === 'super_admin'}
+        onChanged={loadScripts}
+      />
 
       {/* Order status change confirm */}
       <ConfirmDialog

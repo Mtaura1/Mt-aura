@@ -153,6 +153,18 @@ export const TICKET_CATEGORIES = [
   'Other',
 ]
 
+/** Categories for support scripts (canned responses) — must match the SQL check. */
+export const SCRIPT_CATEGORIES = [
+  'Greeting',
+  'Order & shipping',
+  'Refund & returns',
+  'Coupon',
+  'Payment',
+  'Apology',
+  'Closing',
+  'General',
+]
+
 export const PRODUCT_STATUSES = [
   { value: 'active', label: 'Active', color: 'green' },
   { value: 'draft', label: 'Draft', color: 'gray' },

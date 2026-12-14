@@ -1,15 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  ArrowLeft, Image as ImageIcon, MessageSquare, Package, Paperclip, Plus, Send, Ticket, X, XCircle,
+  ArrowLeft, MessageSquare, Package, Paperclip, Plus, Send, Ticket, X, XCircle,
 } from 'lucide-react'
 import {
   Badge, Button, Card, ConfirmDialog, EmptyState, Field, Input, Modal, PageHeader,
   Select, Skeleton, StatusBadge, Textarea,
 } from '../../components/ui'
+import {
+  ChatAttachment,
+  PendingAttachmentChip,
+  TypingDots,
+} from '../../components/support'
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../context/ToastContext'
-import { shopService } from '../../services/shopService'
+import { CHAT_ATTACHMENT_ACCEPT, shopService } from '../../services/shopService'
 import { cn, formatDate, formatPrice, initials, timeAgo } from '../../utils/format'
 import { ORDER_STATUS_MAP, TICKET_CATEGORIES, TICKET_STATUS_MAP } from '../../constants'
 
@@ -336,10 +341,14 @@ export default function Support() {
 
           {/* Messages */}
           <div className="flex-1 space-y-4 overflow-y-auto bg-ink-50/60 px-5 py-4">
-            {(thread.messages || []).map((m) => {
+            {(thread.messages || []).map((m, i) => {
               const mine = !m.is_staff
               return (
-                <div key={m.id} className={cn('flex', mine ? 'justify-end' : 'justify-start')}>
+                <div
+                  key={m.id}
+                  className={cn('animate-pop-in flex', mine ? 'justify-end' : 'justify-start')}
+                  style={{ animationDelay: `${Math.min(i * 30, 240)}ms` }}
+                >
                   <div className="max-w-[85%] sm:max-w-[70%]">
                     {!mine && (
                       <p className="mb-1 flex items-center gap-1.5 text-xs font-bold text-ink-500">
@@ -358,15 +367,7 @@ export default function Support() {
                       )}
                     >
                       {m.message}
-                      {m.attachment_url && (
-                        <a href={m.attachment_url} target="_blank" rel="noreferrer" className="mt-2 block">
-                          <img
-                            src={m.attachment_url}
-                            alt="Attachment"
-                            className="max-h-48 rounded-xl border border-white/20 object-cover"
-                          />
-                        </a>
-                      )}
+                      {m.attachment_url && <ChatAttachment url={m.attachment_url} mine={mine} />}
                     </div>
                     <p className={cn('mt-1 text-[11px] text-ink-400', mine && 'text-right')}>
                       {timeAgo(m.created_at)}
@@ -375,7 +376,10 @@ export default function Support() {
                 </div>
               )
             })}
-            <div ref={endRef} />
+              {(sending || uploadingAttachment) && (
+                <div className="flex justify-end"><TypingDots mine /></div>
+              )}
+              <div ref={endRef} />
           </div>
 
           {/* Reply box */}
@@ -387,23 +391,21 @@ export default function Support() {
             ) : (
               <form onSubmit={sendReply} className="space-y-2">
                 {pendingAttachment && (
-                  <div className="flex items-center gap-2 rounded-xl bg-ink-50 px-3 py-2">
-                    <ImageIcon className="h-4 w-4 text-ink-400" />
-                    <span className="flex-1 truncate text-xs text-ink-500">{pendingAttachment.name}</span>
-                    <button type="button" onClick={() => setPendingAttachment(null)} className="text-ink-400 hover:text-red-500" aria-label="Remove attachment">
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
+                  <PendingAttachmentChip
+                    file={pendingAttachment}
+                    uploading={uploadingAttachment}
+                    onRemove={() => setPendingAttachment(null)}
+                  />
                 )}
                 <div className="flex items-center gap-2">
                   <label
                     className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-ink-200 text-ink-500 transition hover:border-customer hover:text-customer"
-                    title="Attach an image (stored in the chat-attachments bucket)"
+                    title="Attach a file — images, PDF, Word, Excel, CSV, TXT or ZIP (up to 10 MB)"
                   >
                     <Paperclip className="h-4 w-4" />
                     <input
                       type="file"
-                      accept="image/*"
+                      accept={CHAT_ATTACHMENT_ACCEPT}
                       className="hidden"
                       onChange={(e) => setPendingAttachment(e.target.files?.[0] || null)}
                     />
@@ -411,7 +413,7 @@ export default function Support() {
                   <Input
                     value={reply}
                     onChange={(e) => setReply(e.target.value)}
-                    placeholder="Type your reply…"
+                    placeholder="Type your reply, or attach a file…"
                   />
                   <Button type="submit" loading={sending || uploadingAttachment} disabled={(!reply.trim() && !pendingAttachment)} aria-label="Send reply">
                     <Send className="h-4 w-4" />

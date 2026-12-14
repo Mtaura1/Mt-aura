@@ -608,6 +608,139 @@ export const adminService = {
     }
   },
 
+  // ── Support scripts (canned responses) ───────────────────────────────────
+  /** Script library for the support inbox. `activeOnly` powers the live picker. */
+  async listSupportScripts({ activeOnly = false } = {}) {
+    try {
+      let query = supabase
+        .from('support_scripts')
+        .select('*')
+        .order('sort_order', { ascending: true })
+        .order('created_at', { ascending: true })
+      if (activeOnly) query = query.eq('is_active', true)
+      const { data, error } = await query
+      if (error) throw error
+      return { data: data || [] }
+    } catch (error) {
+      const msg = getErrorMessage(error)
+      if (/support_scripts|schema cache|does not exist/i.test(msg)) {
+        return { data: [], error: 'Run the support_chat_power_pack.sql migration in Supabase to enable the script library.' }
+      }
+      return { data: [], error: msg }
+    }
+  },
+
+  async createSupportScript(payload) {
+    try {
+      const { data, error } = await supabase
+        .from('support_scripts')
+        .insert({
+          title: payload.title,
+          category: payload.category || 'General',
+          body: payload.body,
+          trigger_keywords: payload.trigger_keywords || [],
+          icon: payload.icon || 'message',
+          is_active: payload.is_active ?? true,
+          sort_order: Number(payload.sort_order) || 0,
+          created_by: payload.createdBy || null,
+        })
+        .select()
+        .single()
+      if (error) throw error
+      return { data }
+    } catch (error) {
+      return { error: getErrorMessage(error) }
+    }
+  },
+
+  async updateSupportScript(id, patch) {
+    try {
+      const clean = {}
+      if ('title' in patch) clean.title = patch.title
+      if ('category' in patch) clean.category = patch.category
+      if ('body' in patch) clean.body = patch.body
+      if ('trigger_keywords' in patch) clean.trigger_keywords = patch.trigger_keywords
+      if ('icon' in patch) clean.icon = patch.icon
+      if ('is_active' in patch) clean.is_active = patch.is_active
+      if ('sort_order' in patch) clean.sort_order = Number(patch.sort_order) || 0
+      const { data, error } = await supabase
+        .from('support_scripts')
+        .update(clean)
+        .eq('id', id)
+        .select()
+        .single()
+      if (error) throw error
+      return { data }
+    } catch (error) {
+      return { error: getErrorMessage(error) }
+    }
+  },
+
+  /** Deleting a script is super-admin only (enforced again by RLS). */
+  async deleteSupportScript(id) {
+    try {
+      const { error } = await supabase.from('support_scripts').delete().eq('id', id)
+      if (error) throw error
+      return {}
+    } catch (error) {
+      const msg = getErrorMessage(error)
+      if (/row-level security|permission/i.test(msg)) {
+        return { error: 'Only a super admin can delete scripts. Deactivate it instead.' }
+      }
+      return { error: msg }
+    }
+  },
+
+  /** Fire-and-forget usage counter for script analytics. */
+  async bumpSupportScriptUsage(scriptId) {
+    try {
+      await supabase.rpc('bump_support_script_usage', { p_script_id: scriptId })
+    } catch {
+      /* analytics only — never surface errors */
+    }
+    return {}
+  },
+
+  /**
+   * Issue a refund from inside a support conversation.
+   * Calls the issue_support_refund RPC which validates staff, records the
+   * refund (pending) in the refunds queue and notifies the customer in-app.
+   */
+  async issueSupportRefund({ orderId, amount, ticketId = null, note = '', staffId = null }) {
+    try {
+      const { data, error } = await supabase.rpc('issue_support_refund', {
+        p_order_id: orderId,
+        p_amount: Number(amount),
+        p_ticket_id: ticketId || null,
+        p_note: note || '',
+        p_staff_id: staffId || null,
+      })
+      if (error) throw error
+      return { data }
+    } catch (error) {
+      const msg = getErrorMessage(error)
+      if (/issue_support_refund|schema cache|Could not find the function/i.test(msg)) {
+        return { error: 'Run the support_chat_power_pack.sql migration in Supabase to enable refunds from chat.' }
+      }
+      return { error: msg }
+    }
+  },
+
+  /** Refund records for one order (shown in the live order panel). */
+  async listOrderRefunds(orderId) {
+    try {
+      const { data, error } = await supabase
+        .from('refunds')
+        .select('*')
+        .eq('order_id', orderId)
+        .order('created_at', { ascending: false })
+      if (error) throw error
+      return { data: data || [] }
+    } catch (error) {
+      return { data: [], error: getErrorMessage(error) }
+    }
+  },
+
   // ── Reports ─────────────────────────────────────────────────────────────
   /**
    * Sales report between two ISO dates.

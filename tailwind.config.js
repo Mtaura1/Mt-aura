@@ -114,6 +114,10 @@ export default {
           '0%': { opacity: '0', transform: 'translateY(16px)' },
           '100%': { opacity: '1', transform: 'translateY(0)' },
         },
+        typing: {
+          '0%, 60%, 100%': { transform: 'translateY(0)', opacity: '.35' },
+          '30%': { transform: 'translateY(-4px)', opacity: '1' },
+        },
       },
       animation: {
         'fade-in': 'fade-in .35s ease-out both',
@@ -129,6 +133,7 @@ export default {
         'slide-in-right': 'slide-in-right .4s cubic-bezier(.16,1,.3,1) both',
         'slide-in-bottom': 'slide-in-bottom .45s cubic-bezier(.16,1,.3,1) both',
         'page-in': 'page-in .45s cubic-bezier(.16,1,.3,1) both',
+        typing: 'typing 1.1s ease-in-out infinite',
       },
     },
   },
