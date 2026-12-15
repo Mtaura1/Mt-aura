@@ -14,7 +14,7 @@ export const SCRIPT_VARIABLES = [
   { key: 'customer_name', label: 'Customer first name', example: 'Ayesha' },
   { key: 'customer_full_name', label: 'Customer full name', example: 'Ayesha Khan' },
   { key: 'customer_email', label: 'Customer email', example: 'ayesha@gmail.com' },
-  { key: 'customer_phone', label: 'Customer phone', example: '0300 1234567' },
+  { key: 'customer_phone', label: 'Customer phone', example: '0321 4567890' },
   { key: 'agent_name', label: 'Your (agent) name', example: 'Bilal' },
   { key: 'site_name', label: 'Store name', example: 'MT Aura' },
   { key: 'order_number', label: 'Order number', example: 'PO-MT-0001-567-4321' },

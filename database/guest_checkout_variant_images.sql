@@ -534,7 +534,7 @@ $$;
 --      never overwritten by re-running this migration.
 -- ────────────────────────────────────────────────────────────────────────────
 insert into public.platform_settings (key, value) values
-  ('whatsapp_number',              '"+92 300 1234567"'::jsonb),
+  ('whatsapp_number',              '"+92 339 8904344"'::jsonb),
   ('bank_transfer_bank_name',      '"Meezan Bank"'::jsonb),
   ('bank_transfer_account_name',   '"MT Aura Trading"'::jsonb),
   ('bank_transfer_account_number', '"0123 0102 4567 8901"'::jsonb),

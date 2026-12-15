@@ -100,7 +100,7 @@ export default function TrackOrder() {
                 type="tel"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
-                placeholder="+92 300 1234567"
+                placeholder="+92 3XX XXXXXXX"
               />
             </Field>
             {error && (

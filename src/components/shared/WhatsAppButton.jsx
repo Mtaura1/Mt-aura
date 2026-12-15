@@ -17,7 +17,7 @@ export function waLink(number, message = '') {
 /**
  * Green WhatsApp contact button.
  *
- *  <WhatsAppButton number="+92 300 1234567" message="Hi MT Aura!" />
+ *  <WhatsAppButton number="+92 339 8904344" message="Hi MT Aura!" />
  *  <WhatsAppButton number={n} floating />   // fixed bubble, mobile friendly
  */
 export function WhatsAppButton({ number, message = 'Hello MT Aura! I have a question about my order.', label, className, floating = false }) {

@@ -2190,7 +2190,7 @@ insert into public.platform_settings (key, value) values
   ('site_name',               '"MT Aura"'::jsonb),
   ('tagline',                 '"Shop Smart · Live Better"'::jsonb),
   ('support_email',           '"support@mtaura.shop"'::jsonb),
-  ('support_phone',           '"+92 300 1234567"'::jsonb),
+  ('support_phone',           '"+92 339 8904344"'::jsonb),
   ('currency',                '"PKR"'::jsonb),
   ('maintenance_mode',        'false'::jsonb),
   ('shipping_fee',            '250'::jsonb),

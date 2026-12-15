@@ -5,7 +5,7 @@
 export const STORE_NAME = 'MT Aura'
 export const STORE_TAGLINE = 'Shop Smarter, Ship Faster'
 export const SUPPORT_EMAIL = 'support@mtaura.com'
-export const SUPPORT_PHONE = '+92 300 1234567'
+export const SUPPORT_PHONE = '+92 339 8904344'
 
 /** User roles */
 export const ROLES = {

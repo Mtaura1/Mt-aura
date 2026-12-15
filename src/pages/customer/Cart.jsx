@@ -741,7 +741,7 @@ export default function Cart() {
                           type="tel"
                           value={guestAddr.phone}
                           onChange={(e) => setGuestAddr((f) => ({ ...f, phone: e.target.value }))}
-                          placeholder="+92 300 1234567"
+                          placeholder="+92 3XX XXXXXXX"
                         />
                       </Field>
                       <Field

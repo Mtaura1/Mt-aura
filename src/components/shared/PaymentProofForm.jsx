@@ -255,7 +255,7 @@ export default function PaymentProofForm({ orderNumber, defaultPhone = '', defau
           />
         </Field>
         <Field label="Phone used for the order" hint="We match your proof to the order with this number.">
-          <Input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+92 300 1234567" />
+          <Input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+92 3XX XXXXXXX" />
         </Field>
       </div>
 
