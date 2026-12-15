@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ExternalLink, PackageSearch, Pencil, Plus, Search, Star, Trash2, UserCog } from 'lucide-react'
+import { FilePen, PackageSearch, Pencil, Plus, Search, Star, Trash2, UserCog } from 'lucide-react'
 import {
   Badge,
   Button,
@@ -321,11 +321,11 @@ export default function Products() {
             variant="outline"
             size="xs"
             className="px-2"
-            title="Open the full product editor (delivery fee, estimates, guarantee, photos…)"
+            title="Full editor — edit every detail like the admin console (photos, video, delivery fee, estimates, guarantee, variants…)"
             onClick={() => navigate(`/super-admin/products/${p.id}/edit`)}
             aria-label={`Open full editor for ${p.name}`}
           >
-            <ExternalLink className="h-3.5 w-3.5" />
+            <FilePen className="h-3.5 w-3.5 text-primary-600" />
           </Button>
           <Button variant="outline" size="xs" className="px-2" title="Quick edit product" onClick={() => openEdit(p)} aria-label={`Edit ${p.name}`}>
             <Pencil className="h-3.5 w-3.5" />
@@ -423,11 +423,26 @@ export default function Products() {
       <Modal
         open={!!editTarget}
         onClose={() => !savingEdit && setEditTarget(null)}
-        title="Edit product"
-        description={editTarget ? `Update ${editTarget.name} — changes go live immediately.` : ''}
+        title="Quick edit product"
+        description={
+          editTarget
+            ? `Update ${editTarget.name} — changes go live immediately. For photos, video, delivery and variants, use the full editor.`
+            : ''
+        }
         size="lg"
         footer={
           <>
+            <Button
+              variant="ghost"
+              className="mr-auto"
+              onClick={() => {
+                const id = editTarget?.id
+                setEditTarget(null)
+                if (id) navigate(`/super-admin/products/${id}/edit`)
+              }}
+            >
+              <FilePen className="h-4 w-4" /> Full editor
+            </Button>
             <Button variant="outline" onClick={() => setEditTarget(null)} disabled={savingEdit}>
               Cancel
             </Button>
