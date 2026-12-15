@@ -28,6 +28,7 @@ import ForgotPassword from './pages/public/ForgotPassword'
 import Terms from './pages/public/Terms'
 import Privacy from './pages/public/Privacy'
 import TrackOrder from './pages/public/TrackOrder'
+import FlashSale from './pages/public/FlashSale'
 import NotFound from './pages/public/NotFound'
 
 import CustomerDashboard from './pages/customer/Dashboard'
@@ -55,6 +56,7 @@ import AdminSupport from './pages/admin/Support'
 import AdminReports from './pages/admin/Reports'
 import AdminProfile from './pages/admin/Profile'
 import AdminSettings from './pages/admin/Settings'
+import AdminFlashSales from './pages/admin/FlashSales'
 import AdminReviews from './pages/admin/Reviews'
 import ErrorBoundary from './components/shared/ErrorBoundary'
 
@@ -105,6 +107,7 @@ export default function App() {
                 <Route element={<MarketLayout />}>
                   <Route path="/" element={<Home />} />
                   <Route path="/products" element={<Products />} />
+                  <Route path="/flash-sale" element={<FlashSale />} />
                   <Route path="/product/:slug" element={<ProductDetail />} />
                   <Route path="/category/:slug" element={<CategoryPage />} />
                   <Route path="/search" element={<SearchResults />} />
@@ -290,6 +293,14 @@ export default function App() {
                     element={
                       <ProtectedRoute permission="promotions.manage">
                         <SuperPromotions />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/admin/flash-sales"
+                    element={
+                      <ProtectedRoute permission="promotions.manage">
+                        <AdminFlashSales />
                       </ProtectedRoute>
                     }
                   />

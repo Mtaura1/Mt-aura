@@ -2,7 +2,7 @@ import {
   LayoutGrid, Package, ShoppingCart, Heart, Star, User, MapPin, RotateCcw,
   Bell, LifeBuoy, Settings, Boxes, ClipboardList, Users, PackageOpen,
   MessageSquareText, BarChart3, FileText, ShieldCheck, KeyRound,
-  FolderTree, CreditCard, Undo2, Tag, Image, LineChart, ScrollText,
+  FolderTree, CreditCard, Undo2, Tag, Image, LineChart, ScrollText, Zap,
   Wrench, LayoutDashboard, Store, UserCog, Lock,
 } from 'lucide-react'
 
@@ -32,6 +32,7 @@ const icons = {
   creditCard: CreditCard,
   undo: Undo2,
   tag: Tag,
+  zap: Zap,
   image: Image,
   lineChart: LineChart,
   scroll: ScrollText,

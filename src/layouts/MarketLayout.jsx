@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom'
 import {
   Search, ShoppingCart, Heart, User, Menu, X, ChevronDown, LogOut,
-  LayoutDashboard, ShieldCheck, Package, Phone, Mail, MapPin,
+  LayoutDashboard, ShieldCheck, Package, Phone, Mail, MapPin, Zap,
   Facebook, Twitter, Instagram, Youtube, Truck, CreditCard, RotateCcw, Headphones,
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
@@ -257,6 +257,7 @@ export default function MarketLayout() {
 
   const navLinks = [
     { to: '/', label: 'Home' },
+    { to: '/flash-sale', label: 'Flash Sale' },
     { to: '/products', label: 'Shop All' },
     { to: '/about', label: 'About' },
     { to: '/contact', label: 'Contact' },
@@ -346,11 +347,18 @@ export default function MarketLayout() {
                 end={link.to === '/'}
                 className={({ isActive }) =>
                   cn(
-                    'rounded-full px-3.5 py-2 text-sm font-semibold transition-colors',
-                    isActive ? 'bg-primary-50 text-primary-700' : 'text-ink-600 hover:bg-ink-100 hover:text-ink-900'
+                    'flex items-center gap-1.5 rounded-full px-3.5 py-2 text-sm font-semibold transition-colors',
+                    link.to === '/flash-sale'
+                      ? isActive
+                        ? 'bg-red-500 text-white shadow-sm'
+                        : 'text-red-500 hover:bg-red-50 hover:text-red-600'
+                      : isActive
+                        ? 'bg-primary-50 text-primary-700'
+                        : 'text-ink-600 hover:bg-ink-100 hover:text-ink-900'
                   )
                 }
               >
+                {link.to === '/flash-sale' && <Zap className="h-3.5 w-3.5 fill-current" />}
                 {link.label}
               </NavLink>
             ))}
@@ -381,9 +389,15 @@ export default function MarketLayout() {
                 <Link
                   key={link.to}
                   to={link.to}
-                  className="block rounded-lg px-3 py-2.5 text-sm font-semibold text-ink-700 transition-all hover:bg-primary-50 hover:text-primary-700"
+                  className={cn(
+                    'flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-semibold transition-all',
+                    link.to === '/flash-sale'
+                      ? 'text-red-500 hover:bg-red-50 hover:text-red-600'
+                      : 'text-ink-700 hover:bg-primary-50 hover:text-primary-700'
+                  )}
                   style={{ animation: `slide-in-left .35s cubic-bezier(.16,1,.3,1) ${i * 40}ms both` }}
                 >
+                  {link.to === '/flash-sale' && <Zap className="h-4 w-4 fill-current" />}
                   {link.label}
                 </Link>
               ))}

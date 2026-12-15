@@ -190,6 +190,62 @@ export const adminService = {
     return error ? { error: getErrorMessage(error) } : {}
   },
 
+  // ── Flash Sales (admin-curated promo videos linked to a product) ────────
+  async listFlashSales() {
+    try {
+      const { data, error } = await supabase
+        .from('flash_sales')
+        .select(
+          '*, product:products(id, name, slug, price, compare_price, images, stock, status)'
+        )
+        .order('sort_order', { ascending: true })
+        .order('created_at', { ascending: false })
+      if (error) throw error
+      return { data: data || [] }
+    } catch (error) {
+      return { error: getErrorMessage(error) }
+    }
+  },
+
+  async saveFlashSale({ id, title, subtitle, videoUrl, productId, isActive, sortOrder, endsAt, adminId }) {
+    try {
+      const row = {
+        title: title.trim(),
+        subtitle: (subtitle || '').trim(),
+        video_url: (videoUrl || '').trim(),
+        product_id: productId || null,
+        is_active: !!isActive,
+        sort_order: Number(sortOrder) || 0,
+        ends_at: endsAt || null,
+      }
+      if (!row.title) throw new Error('Give the flash sale a title.')
+      if (!row.video_url) throw new Error('Upload a video or paste a video URL.')
+
+      if (id) {
+        const { error } = await supabase.from('flash_sales').update(row).eq('id', id)
+        if (error) throw error
+      } else {
+        const { error } = await supabase
+          .from('flash_sales')
+          .insert({ ...row, created_by: adminId || null })
+        if (error) throw error
+      }
+      return {}
+    } catch (error) {
+      return { error: getErrorMessage(error) }
+    }
+  },
+
+  async deleteFlashSale(id) {
+    try {
+      const { error } = await supabase.from('flash_sales').delete().eq('id', id)
+      if (error) throw error
+      return {}
+    } catch (error) {
+      return { error: getErrorMessage(error) }
+    }
+  },
+
   // ── Inventory ───────────────────────────────────────────────────────────
   async listInventory({ adminId, page = 1, perPage = 12, search = '', lowOnly = false } = {}) {
     try {

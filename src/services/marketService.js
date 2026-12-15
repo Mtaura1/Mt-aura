@@ -198,6 +198,24 @@ export const marketService = {
     }
   },
 
+  /** Admin-curated Flash Sale entries with their linked product's live details. */
+  async getFlashSales() {
+    try {
+      const { data, error } = await supabase
+        .from('flash_sales')
+        .select(
+          '*, product:products(id, name, slug, price, compare_price, images, stock, rating, review_count, status, category:categories(name, slug))'
+        )
+        .eq('is_active', true)
+        .order('sort_order', { ascending: true })
+        .order('created_at', { ascending: false })
+      if (error) throw error
+      return { items: data || [] }
+    } catch (error) {
+      return { items: [] }
+    }
+  },
+
   /** Validate a promo code and return the promotion row. */
   async validatePromoCode(code) {
     try {

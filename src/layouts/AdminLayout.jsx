@@ -48,6 +48,7 @@ const NAV = [
       { to: '/admin/payments', label: 'Payments', icon: 'creditCard', permission: 'payments.manage' },
       { to: '/admin/refunds', label: 'Refunds', icon: 'undo', permission: 'refunds.manage' },
       { to: '/admin/promotions', label: 'Promotions', icon: 'tag', permission: 'promotions.manage' },
+      { to: '/admin/flash-sales', label: 'Flash Sales', icon: 'zap', permission: 'promotions.manage' },
       { to: '/admin/banners', label: 'Banners', icon: 'image', permission: 'banners.manage' },
       { to: '/admin/reviews', label: 'Reviews', icon: 'star', permission: 'reviews.moderate' },
       { to: '/admin/analytics', label: 'Analytics', icon: 'lineChart', permission: 'analytics.view' },
