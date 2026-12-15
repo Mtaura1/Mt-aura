@@ -4,6 +4,7 @@ import {
   ChevronDown, HelpCircle, RotateCcw, Search, ShieldCheck, ShoppingCart, Store, Truck,
 } from 'lucide-react'
 import { Card, EmptyState, LinkButton } from '../../components/ui'
+import { freeShippingLabel, formatMoneyShort, useSiteSettings } from '../../hooks/useSiteSettings'
 import { cn } from '../../utils/format'
 
 const FAQ_SECTIONS = [
@@ -37,7 +38,7 @@ const FAQ_SECTIONS = [
     questions: [
       {
         q: 'How much does shipping cost?',
-        a: 'Standard shipping is a flat Rs 250 per order — and completely free on every order over Rs 5,000. The fee (or free shipping) is calculated automatically at checkout based on your subtotal, so you always see the final number before you pay.',
+        a: 'Standard shipping is a flat {SHIPFEE} per order — and completely free on every order over {THRESHOLD}. The fee (or free shipping) is calculated automatically at checkout based on your subtotal, so you always see the final number before you pay.',
       },
       {
         q: 'How long does delivery take?',
@@ -116,17 +117,32 @@ export default function FAQ() {
   const [query, setQuery] = useState('')
   const [openKey, setOpenKey] = useState(null) // "sectionId::index" — only one open at a time
 
+  // Shipping figures come from Settings so the answers never drift from the
+  // storefront (announcement bar, checkout, product pages all match).
+  const siteSettings = useSiteSettings()
+  const freeShipRs = freeShippingLabel(siteSettings)
+  const shipFeeRs = formatMoneyShort(siteSettings?.shipping_fee) || 'Rs 250'
+
   const term = query.trim().toLowerCase()
 
   const sections = useMemo(() => {
-    if (!term) return FAQ_SECTIONS
-    return FAQ_SECTIONS.map((section) => ({
+    const rendered = FAQ_SECTIONS.map((section) => ({
       ...section,
-      questions: section.questions.filter(
-        (item) => item.q.toLowerCase().includes(term) || item.a.toLowerCase().includes(term)
-      ),
-    })).filter((section) => section.questions.length > 0)
-  }, [term])
+      questions: section.questions.map((item) => ({
+        ...item,
+        a: item.a.replaceAll('{THRESHOLD}', freeShipRs).replaceAll('{SHIPFEE}', shipFeeRs),
+      })),
+    }))
+    if (!term) return rendered
+    return rendered
+      .map((section) => ({
+        ...section,
+        questions: section.questions.filter(
+          (item) => item.q.toLowerCase().includes(term) || item.a.toLowerCase().includes(term)
+        ),
+      }))
+      .filter((section) => section.questions.length > 0)
+  }, [term, freeShipRs, shipFeeRs])
 
   const matchCount = useMemo(
     () => sections.reduce((sum, s) => sum + s.questions.length, 0),

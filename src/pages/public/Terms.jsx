@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { FileText, Mail, ShieldCheck } from 'lucide-react'
 import { Card } from '../../components/ui'
 import { SUPPORT_EMAIL } from '../../constants'
+import { freeShippingLabel, formatMoneyShort, useSiteSettings } from '../../hooks/useSiteSettings'
 
 const SECTIONS = [
   {
@@ -29,7 +30,7 @@ const SECTIONS = [
   {
     title: 'Shipping & Delivery',
     paras: [
-      'Standard delivery takes 3–7 business days at a flat rate of Rs 250 per order, and is free on every order over Rs 5,000. Express options are available for select regions at checkout. Estimated delivery windows are provided in good faith but are not guaranteed, as carrier delays outside our control can occur.',
+      'Standard delivery takes 3–7 business days at a flat rate of {SHIPFEE} per order, and is free on every order over {THRESHOLD}. Express options are available for select regions at checkout. Estimated delivery windows are provided in good faith but are not guaranteed, as carrier delays outside our control can occur.',
       'Risk of loss passes to you upon our delivery of the parcel to the carrier; however, our buyer protection program covers every order, so if a parcel is lost in transit or arrives damaged we will replace or refund it. You are responsible for providing a complete and accurate shipping address — costs arising from incorrect addresses are borne by the customer.',
     ],
   },
@@ -79,6 +80,12 @@ const SECTIONS = [
 ]
 
 export default function Terms() {
+  // Shipping figures follow the Super Admin's Settings, like the storefront.
+  const siteSettings = useSiteSettings()
+  const freeShipRs = freeShippingLabel(siteSettings)
+  const shipFeeRs = formatMoneyShort(siteSettings?.shipping_fee) || 'Rs 250'
+  const fill = (text) => text.replaceAll('{THRESHOLD}', freeShipRs).replaceAll('{SHIPFEE}', shipFeeRs)
+
   return (
     <div className="bg-white">
       {/* Header */}
@@ -113,7 +120,7 @@ export default function Terms() {
               </h2>
               <div className="mt-3.5 space-y-3 text-[15px] leading-relaxed text-ink-600">
                 {section.paras.map((para, j) => (
-                  <p key={j}>{para}</p>
+                  <p key={j}>{fill(para)}</p>
                 ))}
               </div>
             </section>

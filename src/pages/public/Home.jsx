@@ -7,6 +7,7 @@ import { RatingStars } from '../../components/shared/RatingStars'
 import { PriceTag } from '../../components/shared/PriceTag'
 import { marketService } from '../../services/marketService'
 import { soonestEnding, useCountdown } from '../../hooks/useCountdown'
+import { freeShippingLabel, useSiteSettings } from '../../hooks/useSiteSettings'
 
 const FALLBACK_IMG = (seed) => `https://picsum.photos/seed/${encodeURIComponent(seed || 'mt-aura')}/640/640`
 
@@ -53,7 +54,7 @@ function ViewAllLink({ to = '/products', label = 'View all' }) {
 
 /* ── Hero ─────────────────────────────────────────────────────────────────── */
 
-function DefaultHero() {
+function DefaultHero({ freeShipRs = 'Rs 5,000' }) {
   return (
     <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-ink-900 via-ink-900 to-primary-700 shadow-card">
       <div className="pointer-events-none absolute -left-20 -top-24 h-80 w-80 rounded-full bg-primary-500/20 blur-3xl" />
@@ -89,8 +90,8 @@ function DefaultHero() {
           Deals worth obsessing over
         </h1>
         <p className="max-w-md text-sm leading-relaxed text-primary-100 sm:text-lg">
-          Thousands of curated products at honest prices — with free shipping on orders over Rs 5,000 and buyer
-          protection on every single order.
+          Thousands of curated products at honest prices — with free shipping on orders over {freeShipRs} and
+          buyer protection on every single order.
         </p>
         <div className="mt-1 flex flex-wrap gap-3">
           <Link
@@ -111,7 +112,7 @@ function DefaultHero() {
   )
 }
 
-function HeroCarousel({ banners }) {
+function HeroCarousel({ banners, freeShipRs = 'Rs 5,000' }) {
   const count = banners.length
   const [index, setIndex] = useState(0)
 
@@ -127,7 +128,7 @@ function HeroCarousel({ banners }) {
     if (index >= count) setIndex(0)
   }, [count, index])
 
-  if (count === 0) return <DefaultHero />
+  if (count === 0) return <DefaultHero freeShipRs={freeShipRs} />
 
   const banner = banners[Math.min(index, count - 1)]
   const ctaTo = banner.link_url || '/products'
@@ -480,6 +481,7 @@ export default function Home() {
   const [promoBanner, setPromoBanner] = useState(null)
   const [newArrivals, setNewArrivals] = useState(null)
   const [topRated, setTopRated] = useState(null)
+  const freeShipRs = freeShippingLabel(useSiteSettings())
 
   useEffect(() => {
     marketService.getBanners('hero').then(({ data }) => setHeroBanners(data || []))
@@ -510,7 +512,7 @@ export default function Home() {
         {heroBanners === null ? (
           <div className="skeleton-block h-[380px] rounded-3xl sm:h-[440px] lg:h-[480px]" />
         ) : (
-          <HeroCarousel banners={heroBanners} />
+          <HeroCarousel banners={heroBanners} freeShipRs={freeShipRs} />
         )}
       </section>
 
@@ -670,7 +672,7 @@ export default function Home() {
                 </h3>
                 <p className="mt-2 text-sm leading-relaxed text-ink-300">
                   Damaged delivery? Item not as described? We refund or replace it — fast, human and hassle-free.
-                  Combined with free shipping over Rs 5,000 and 14-day returns, shopping here is simply risk-free.
+                  Combined with free shipping over {freeShipRs} and 14-day returns, shopping here is simply risk-free.
                 </p>
                 <Link
                   to="/faq"

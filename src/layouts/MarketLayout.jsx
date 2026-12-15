@@ -11,6 +11,7 @@ import { useWishlist } from '../context/WishlistContext'
 import { marketService } from '../services/marketService'
 import { authService } from '../services/authService'
 import { WhatsAppButton } from '../components/shared/WhatsAppButton'
+import { useSiteSettings, freeShippingLabel, formatMoneyShort } from '../hooks/useSiteSettings'
 import { STORE_NAME, STORE_TAGLINE, SUPPORT_EMAIL, SUPPORT_PHONE, ROLE_LABELS } from '../constants'
 import { cn, initials } from '../utils/format'
 import { Logo } from '../components/market/Logo'
@@ -242,6 +243,15 @@ export default function MarketLayout() {
   const [whatsapp, setWhatsapp] = useState('')
   const location = useLocation()
 
+  // Announcement bar + trust strip follow the Super Admin's Settings — the
+  // custom announcement text wins; otherwise the free-shipping threshold
+  // (or flat fee) drives the message automatically.
+  const siteSettings = useSiteSettings()
+  const customAnnouncement = (siteSettings?.announcement || '').trim()
+  const freeThreshold = Number(siteSettings?.free_shipping_threshold) || 0
+  const freeShipRs = freeShippingLabel(siteSettings)
+  const flatShipRs = formatMoneyShort(siteSettings?.shipping_fee) || 'Rs 250'
+
   useEffect(() => {
     setMobileOpen(false)
     window.scrollTo({ top: 0 })
@@ -268,12 +278,23 @@ export default function MarketLayout() {
 
   return (
     <div className="flex min-h-screen flex-col bg-ink-50">
-      {/* Announcement bar */}
+      {/* Announcement bar — driven by Settings, never hardcoded */}
       <div className="bg-ink-900 text-white">
         <div className="container-app flex h-9 items-center justify-between text-xs">
           <p className="flex items-center gap-1.5 font-medium">
             <Truck className="h-3.5 w-3.5 text-primary-400" />
-            Free shipping on orders over <span className="font-bold text-primary-400">Rs 5,000</span>
+            {customAnnouncement ? (
+              customAnnouncement
+            ) : siteSettings && freeThreshold <= 0 ? (
+              <>
+                Flat {flatShipRs} delivery · buyer protection on every order
+              </>
+            ) : (
+              <>
+                Free shipping on orders over{' '}
+                <span className="font-bold text-primary-400">{freeShipRs}</span>
+              </>
+            )}
           </p>
           <div className="hidden items-center gap-4 sm:flex">
             <Link to="/faq" className="transition-colors hover:text-primary-400">Help Center</Link>
@@ -422,7 +443,7 @@ export default function MarketLayout() {
       <section className="border-t border-ink-100 bg-white">
         <div className="container-app grid grid-cols-2 gap-6 py-8 md:grid-cols-4">
           {[
-            { icon: Truck, title: 'Fast delivery', text: 'Free shipping over Rs 5,000' },
+            { icon: Truck, title: 'Fast delivery', text: `Free shipping over ${freeShipRs}` },
             { icon: CreditCard, title: 'Secure payment', text: 'Protected checkout' },
             { icon: RotateCcw, title: 'Easy returns', text: '14-day return policy' },
             { icon: Headphones, title: '24/7 support', text: 'We reply within hours' },

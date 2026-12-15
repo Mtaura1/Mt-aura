@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { Target, Eye, HeartHandshake, Globe2, Sparkles, Leaf, ShieldCheck, Award } from 'lucide-react'
 import { Card } from '../../components/ui'
+import { freeShippingLabel, useSiteSettings } from '../../hooks/useSiteSettings'
 
 const STATS = [
   { value: '2.4M+', label: 'Happy customers' },
@@ -40,6 +41,7 @@ const MILESTONES = [
 ]
 
 export default function About() {
+  const freeShipRs = freeShippingLabel(useSiteSettings())
   return (
     <div className="bg-white">
       {/* Hero */}
@@ -134,7 +136,8 @@ export default function About() {
           <Award className="pointer-events-none absolute -right-8 -top-8 h-48 w-48 text-white/5" />
           <h2 className="font-display text-3xl font-extrabold">Ready to shop the MT Aura way?</h2>
           <p className="mx-auto mt-3 max-w-xl text-ink-300">
-            Join millions of happy customers. Free shipping over Rs 5,000, buyer protection included, returns made painless.
+            Join millions of happy customers. Free shipping over {freeShipRs}, buyer protection included, returns
+            made painless.
           </p>
           <div className="mt-7 flex flex-wrap justify-center gap-3">
             <Link

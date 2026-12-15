@@ -402,6 +402,7 @@ export default function ProductDetail() {
   const customDeliveryFee = Number(product.delivery_fee) || 0
   const defaultShipFee = Number(siteSettings.shipping_fee) || 0
   const freeThreshold = Number(siteSettings.free_shipping_threshold) || 0
+  const freeShipRs = freeThreshold > 0 ? `Rs ${freeThreshold.toLocaleString('en-US')}` : 'Rs 5,000'
 
   // Estimated arrival window — computed only when the admin set day(s).
   // Plain computation (NOT a hook): this runs after the loading/notFound early
@@ -1002,7 +1003,7 @@ export default function ProductDetail() {
                   <ul className="mt-3 space-y-2.5 text-sm text-ink-600">
                     {[
                       'Quality-checked before it leaves the warehouse',
-                      'Free shipping on every order over Rs 5,000',
+                      `Free shipping on every order over ${freeShipRs}`,
                       '14-day hassle-free returns',
                       'Buyer protection included on this item',
                     ].map((line) => (

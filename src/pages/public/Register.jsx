@@ -7,10 +7,12 @@ import { authService } from '../../services/authService'
 import { useToast } from '../../context/ToastContext'
 import { SUPPORT_EMAIL } from '../../constants'
 import { isEmail, isPassword, isPhone, isRequired, validateForm } from '../../utils/validate'
+import { freeShippingLabel, useSiteSettings } from '../../hooks/useSiteSettings'
 
 const EMPTY_FORM = { fullName: '', email: '', phone: '', password: '', confirmPassword: '', terms: false }
 
 export default function Register() {
+  const freeShipRs = freeShippingLabel(useSiteSettings())
   const toast = useToast()
   const navigate = useNavigate()
   const [values, setValues] = useState(EMPTY_FORM)
@@ -215,7 +217,8 @@ export default function Register() {
       </form>
 
       <p className="mt-5 flex items-center justify-center gap-1.5 text-center text-xs text-ink-400">
-        <Rocket className="h-3.5 w-3.5" /> Free shipping over Rs 5,000 · 14-day returns · Buyer protection included
+        <Rocket className="h-3.5 w-3.5" /> Free shipping over {freeShipRs} · 14-day returns · Buyer protection
+        included
       </p>
 
       <p className="mt-4 text-center text-sm text-ink-500">

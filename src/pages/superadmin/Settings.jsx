@@ -33,7 +33,7 @@ const FIELD_NOTES = {
   free_shipping_threshold: 'Orders with a subtotal above this amount (PKR) ship free.',
   tax_rate: 'Percentage of the order subtotal added as tax at checkout.',
   currency: 'ISO currency code used for prices, payments and reports (e.g. PKR).',
-  announcement: 'Text for the storefront top bar. Leave empty to hide the announcement bar.',
+  announcement: 'Text shown in the storefront top bar exactly as typed. Leave empty to auto-display the free-shipping threshold from above.',
 }
 
 const DANGERS = [

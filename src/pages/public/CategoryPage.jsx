@@ -4,6 +4,7 @@ import { ChevronRight, PackageOpen } from 'lucide-react'
 import { EmptyState, LinkButton, Skeleton } from '../../components/ui'
 import { ProductBrowser } from '../../components/market/ProductBrowser'
 import { marketService } from '../../services/marketService'
+import { freeShippingLabel, useSiteSettings } from '../../hooks/useSiteSettings'
 
 const FALLBACK_IMG = (seed) => `https://picsum.photos/seed/${encodeURIComponent(seed || 'mt-aura')}/640/640`
 
@@ -21,6 +22,7 @@ function CategoryImage({ category }) {
 }
 
 export default function CategoryPage() {
+  const freeShipRs = freeShippingLabel(useSiteSettings())
   const { slug } = useParams()
   const [category, setCategory] = useState(null) // null = loading
   const [missing, setMissing] = useState(false)
@@ -110,7 +112,7 @@ export default function CategoryPage() {
                     </p>
                   )}
                   <p className="mt-3 text-xs font-semibold text-primary-700">
-                    Free shipping over Rs 5,000 · 14-day returns · Buyer protection included
+                    Free shipping over {freeShipRs} · 14-day returns · Buyer protection included
                   </p>
                 </div>
               </div>

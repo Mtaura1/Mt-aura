@@ -8,6 +8,7 @@ import { Card, CardHeader, StatCard, Skeleton, LinkButton, EmptyState, StatusBad
 import { useAuth } from '../../context/AuthContext'
 import { useWishlist } from '../../context/WishlistContext'
 import { shopService } from '../../services/shopService'
+import { freeShippingLabel, useSiteSettings } from '../../hooks/useSiteSettings'
 import { formatDate, formatPrice } from '../../utils/format'
 import { ORDER_STATUS_MAP } from '../../constants'
 
@@ -29,6 +30,7 @@ function greetingFor(hour) {
 const itemCount = (order) => order?.items?.[0]?.count ?? 0
 
 export default function Dashboard() {
+  const freeShipRs = freeShippingLabel(useSiteSettings())
   const { user, profile } = useAuth()
   const { count: wishlistCount, loading: wishlistLoading } = useWishlist()
   const [orders, setOrders] = useState([])
@@ -180,7 +182,8 @@ export default function Dashboard() {
         <ShoppingBag className="pointer-events-none absolute -right-6 -top-8 h-44 w-44 text-white/5" />
         <h3 className="font-display text-xl font-extrabold sm:text-2xl">Continue shopping</h3>
         <p className="mt-1.5 max-w-lg text-sm leading-relaxed text-customer-light/90">
-          Thousands of curated products are waiting. Free shipping on orders over Rs 5,000 — and returns are always painless.
+          Thousands of curated products are waiting. Free shipping on orders over {freeShipRs} — and returns are
+          always painless.
         </p>
         <Link
           to="/products"
