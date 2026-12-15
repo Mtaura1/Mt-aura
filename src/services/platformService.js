@@ -316,6 +316,22 @@ export const platformService = {
     }
   },
 
+  /** Every proof submitted for ONE order — newest first (order detail page). */
+  async listOrderPaymentProofs(orderId) {
+    if (!orderId) return { data: [] }
+    try {
+      const { data, error } = await supabase
+        .from('payment_proofs')
+        .select('*')
+        .eq('order_id', orderId)
+        .order('created_at', { ascending: false })
+      if (error) throw error
+      return { data: data || [] }
+    } catch (error) {
+      return { data: [], error: getErrorMessage(error) }
+    }
+  },
+
   /**
    * Verify or reject a buyer's payment proof. The database RPC marks the
    * payment + order paid when verified and stamps the reviewer.

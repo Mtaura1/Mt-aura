@@ -17,6 +17,9 @@ import {
   Home,
   Printer,
   User,
+  FileImage,
+  CheckCircle2,
+  Clock3,
 } from 'lucide-react'
 import {
   Card,
@@ -31,9 +34,11 @@ import {
   LinkButton,
   Input,
   Button,
+  Modal,
 } from '../../components/ui'
 import PrintReceipt from '../../components/shared/PrintReceipt'
 import { adminService } from '../../services/adminService'
+import { platformService } from '../../services/platformService'
 import { shopService } from '../../services/shopService'
 import { useToast } from '../../context/ToastContext'
 import { formatPrice, formatDateTime, initials, cn } from '../../utils/format'
@@ -73,6 +78,11 @@ export default function OrderDetail() {
   const [live, setLive] = useState(true)
   const [secondsAgo, setSecondsAgo] = useState(0)
   const [printOpen, setPrintOpen] = useState(false)
+  // Buyer-submitted payment proofs (guests included) — verify right here.
+  const [proofs, setProofs] = useState([])
+  const [proofThumbs, setProofThumbs] = useState({})
+  const [proofViewer, setProofViewer] = useState(null)
+  const [proofConfirm, setProofConfirm] = useState(null)
 
   const load = useCallback(async ({ silent = false } = {}) => {
     if (!silent) setLoading(true)
@@ -90,6 +100,15 @@ export default function OrderDetail() {
       )
       const h = await shopService.getOrderHistory(res.data.id)
       setHistory(h.data || [])
+      // Payment proofs ride along with every load (the live poll refreshes
+      // them too) so a proof submitted moments ago appears instantly.
+      const pr = await platformService.listOrderPaymentProofs(res.data.id)
+      setProofs(pr.data || [])
+      const thumbs = {}
+      for (const p of pr.data || []) {
+        if (p.screenshot_path) thumbs[p.id] = await platformService.getProofScreenshotUrl(p.screenshot_path)
+      }
+      setProofThumbs(thumbs)
       setSecondsAgo(0)
     }
     if (!silent) setLoading(false)
@@ -137,6 +156,24 @@ export default function OrderDetail() {
     toast.success(`Payment marked as "${PAYMENT_STATUS_MAP[pendingPaymentStatus]?.label}".`)
     setPendingPaymentStatus(null)
     load()
+  }
+
+  // Verify / reject a buyer's payment proof — the DB RPC marks the payment
+  // and the order paid on verification and stamps the reviewer.
+  const reviewProof = async () => {
+    if (!proofConfirm) return
+    const res = await platformService.reviewPaymentProof(proofConfirm.proof.id, proofConfirm.decision)
+    if (res.error) {
+      toast.error(res.error)
+      return
+    }
+    toast.success(
+      proofConfirm.decision === 'verified'
+        ? 'Payment verified — the order is marked paid.'
+        : 'Proof rejected — the buyer can submit a corrected one.'
+    )
+    setProofConfirm(null)
+    load({ silent: true })
   }
 
   const saveTracking = async () => {
@@ -557,6 +594,90 @@ export default function OrderDetail() {
                   aria-label="Payment status"
                 />
               </div>
+
+              {/* Payment verification — screenshots submitted by the buyer
+                  (guests included) right after ordering or from /track. */}
+              <div className="border-t border-ink-100 pt-4">
+                <p className="mb-2 flex items-center gap-1.5 text-sm font-bold text-ink-800">
+                  <FileImage className="h-4 w-4 text-admin" /> Payment verification
+                  {proofs.length > 0 && (
+                    <Badge color={proofs.some((p) => p.status === 'pending') ? 'yellow' : 'green'}>
+                      {proofs.filter((p) => p.status === 'pending').length} pending
+                    </Badge>
+                  )}
+                </p>
+                {proofs.length === 0 ? (
+                  <p className="rounded-lg bg-ink-50 px-3 py-2 text-xs leading-relaxed text-ink-500">
+                    No payment proof submitted yet. Guests and members can upload the transfer screenshot right
+                    after placing the order — or any time from the Track Order page — and it appears here
+                    instantly.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {proofs.map((p) => (
+                      <div key={p.id} className="rounded-xl border border-ink-100 bg-white p-3">
+                        <div className="flex items-start gap-3">
+                          {proofThumbs[p.id] ? (
+                            <button
+                              type="button"
+                              onClick={() => setProofViewer({ url: proofThumbs[p.id] })}
+                              className="shrink-0 overflow-hidden rounded-lg ring-1 ring-ink-200 transition hover:ring-admin"
+                              aria-label="View payment screenshot"
+                            >
+                              <img
+                                src={proofThumbs[p.id]}
+                                alt="Payment screenshot"
+                                className="h-20 w-28 object-cover"
+                              />
+                            </button>
+                          ) : (
+                            <span className="flex h-20 w-28 shrink-0 items-center justify-center rounded-lg bg-ink-100 text-ink-300">
+                              <FileImage className="h-5 w-5" />
+                            </span>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              {p.status === 'verified' && <Badge color="green">Verified</Badge>}
+                              {p.status === 'rejected' && <Badge color="red">Rejected</Badge>}
+                              {p.status === 'pending' && <Badge color="yellow">Pending review</Badge>}
+                              {p.amount != null && (
+                                <span className="text-sm font-extrabold text-ink-900">{formatPrice(p.amount)}</span>
+                              )}
+                            </div>
+                            <div className="mt-1 space-y-0.5 text-[11px] leading-relaxed text-ink-500">
+                              {p.payment_date && <p>Paid at: {p.payment_date}</p>}
+                              {p.transaction_id && (
+                                <p className="truncate font-mono">Txn: {p.transaction_id}</p>
+                              )}
+                              {p.uploaded_phone && <p>Phone: {p.uploaded_phone}</p>}
+                              {p.notes && <p className="italic text-ink-400">“{p.notes}”</p>}
+                            </div>
+                          </div>
+                        </div>
+                        {p.status === 'pending' && (
+                          <div className="mt-2.5 flex flex-wrap gap-2">
+                            <Button
+                              size="sm"
+                              onClick={() => setProofConfirm({ proof: p, decision: 'verified' })}
+                              className="!bg-emerald-600 hover:!bg-emerald-700 focus-visible:!ring-emerald-400/40"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" /> Verify payment
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="!text-red-600 hover:!bg-red-50"
+                              onClick={() => setProofConfirm({ proof: p, decision: 'rejected' })}
+                            >
+                              <XCircle className="h-3.5 w-3.5" /> Reject
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           </Card>
 
@@ -603,6 +724,28 @@ export default function OrderDetail() {
         title="Update payment status"
         confirmText="Update payment"
         message={`Mark the payment for ${order.order_number} as "${PAYMENT_STATUS_MAP[pendingPaymentStatus]?.label}"? The customer will be notified automatically.`}
+      />
+
+      {/* Payment proof screenshot viewer */}
+      <Modal open={!!proofViewer} onClose={() => setProofViewer(null)} title="Payment screenshot" size="lg">
+        {proofViewer && (
+          <img src={proofViewer.url} alt="Payment screenshot" className="max-h-[70vh] w-full rounded-xl object-contain" />
+        )}
+      </Modal>
+
+      {/* Proof review confirmation */}
+      <ConfirmDialog
+        open={!!proofConfirm}
+        onClose={() => setProofConfirm(null)}
+        onConfirm={reviewProof}
+        variant={proofConfirm?.decision === 'rejected' ? 'danger' : 'success'}
+        title={proofConfirm?.decision === 'verified' ? 'Verify payment' : 'Reject payment proof'}
+        confirmText={proofConfirm?.decision === 'verified' ? 'Verify payment' : 'Reject proof'}
+        message={
+          proofConfirm?.decision === 'verified'
+            ? `Verify this transfer for ${order.order_number}? The payment and the order are marked paid and the customer is notified.`
+            : `Reject this proof for ${order.order_number}? The buyer can submit a corrected proof afterwards.`
+        }
       />
 
       {/* Printable order receipt (portal) */}
