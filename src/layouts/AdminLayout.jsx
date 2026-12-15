@@ -20,6 +20,7 @@ const NAV = [
     title: 'Catalog',
     items: [
       { to: '/admin/products', label: 'My Products', icon: 'boxes', permission: 'products.view' },
+      { to: '/admin/featured-products', label: 'Featured Products', icon: 'star', permission: 'products.edit' },
       { to: '/admin/inventory', label: 'Inventory', icon: 'package', permission: 'inventory.manage' },
     ],
   },
@@ -48,7 +49,7 @@ const NAV = [
       { to: '/admin/payments', label: 'Payments', icon: 'creditCard', permission: 'payments.manage' },
       { to: '/admin/refunds', label: 'Refunds', icon: 'undo', permission: 'refunds.manage' },
       { to: '/admin/promotions', label: 'Promotions', icon: 'tag', permission: 'promotions.manage' },
-      { to: '/admin/flash-sales', label: 'Flash Sales', icon: 'zap', permission: 'promotions.manage' },
+      { to: '/admin/flash-sales', label: 'Flash Sales', icon: 'zap', permission: ['flash_sales.manage', 'promotions.manage'] },
       { to: '/admin/banners', label: 'Banners', icon: 'image', permission: 'banners.manage' },
       { to: '/admin/reviews', label: 'Reviews', icon: 'star', permission: 'reviews.moderate' },
       { to: '/admin/analytics', label: 'Analytics', icon: 'lineChart', permission: 'analytics.view' },
@@ -85,8 +86,15 @@ export default function AdminLayout() {
   const navBody = (
     <nav className="flex-1 overflow-y-auto px-3 py-4">
       {NAV.map((section) => {
-        // Pages the Super Admin has granted to this admin (per-admin page access)
-        const items = section.items.filter((item) => !item.permission || hasPermission(item.permission))
+        // Pages the Super Admin has granted to this admin (per-admin page access).
+        // `permission` may be a single key or an array — an array shows the page
+        // when the admin holds ANY of the listed permissions.
+        const items = section.items.filter((item) => {
+          if (!item.permission) return true
+          return Array.isArray(item.permission)
+            ? item.permission.some((key) => hasPermission(key))
+            : hasPermission(item.permission)
+        })
         if (items.length === 0) return null
         return (
         <div key={section.title} className="mb-4">

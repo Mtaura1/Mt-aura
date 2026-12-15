@@ -30,7 +30,10 @@ export function ProductCard({ product, className }) {
   const videoRef = useRef(null)
 
   const images = Array.isArray(product?.images) ? product.images : []
-  const image = !imgError && images[0] ? images[0] : FALLBACK_IMG(product?.name)
+  // A curated Featured Products entry may carry a custom picture — it wins
+  // over the product's own first image on the storefront strip.
+  const primary = !imgError && (product?.featured_image || images[0])
+  const image = primary ? primary : FALLBACK_IMG(product?.name)
   const discount = discountPercent(product?.price, product?.compare_price)
   const wished = product ? isInWishlist(product.id) : false
   const sold = product?.sold_count || 0

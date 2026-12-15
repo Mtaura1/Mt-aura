@@ -13,6 +13,13 @@ export function ProtectedRoute({ allowRoles, permission, children }) {
   const { user, profile, loading, isBanned, hasPermission, role, isAdmin, isSuperAdmin } = useAuth()
   const location = useLocation()
 
+  // `permission` accepts one key or an array of keys — an array passes when
+  // the viewer holds ANY of them (e.g. Flash Sales: flash_sales.manage or
+  // the legacy promotions.manage grant).
+  const missing =
+    permission &&
+    (Array.isArray(permission) ? !permission.some((key) => hasPermission(key)) : !hasPermission(permission))
+
   if (loading) return <PageLoader label="Checking your session…" />
 
   if (!user) {
@@ -48,13 +55,13 @@ export function ProtectedRoute({ allowRoles, permission, children }) {
   }
 
   // Permission gate
-  if (permission && !hasPermission(permission)) {
+  if (missing) {
     return (
       <div className="flex min-h-[60vh] items-center justify-center p-4">
         <EmptyState
           icon={ShieldOff}
           title="You do not have access to this area"
-          description={`Your role (${role || 'unknown'}) is missing the "${permission}" permission. Ask a Super Admin to grant it from the Roles & Permissions console.`}
+          description={`Your role (${role || 'unknown'}) is missing the "${Array.isArray(permission) ? permission.join(' / ') : permission}" permission. Ask a Super Admin to grant it from the Page Access console.`}
           action={
             <Button variant="outline" onClick={() => window.history.back()}>
               Go back

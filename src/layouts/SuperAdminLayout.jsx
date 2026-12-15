@@ -34,6 +34,7 @@ const NAV = [
     title: 'Commerce',
     items: [
       { to: '/super-admin/products', label: 'Products', icon: 'boxes' },
+      { to: '/super-admin/featured-products', label: 'Featured Products', icon: 'star' },
       { to: '/super-admin/categories', label: 'Categories', icon: 'folder' },
       { to: '/super-admin/orders', label: 'Orders', icon: 'clipboard' },
       { to: '/super-admin/inventory', label: 'Inventory', icon: 'package' },

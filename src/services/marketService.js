@@ -171,6 +171,28 @@ export const marketService = {
   },
 
   async getFeaturedProducts(limit = 8) {
+    // Curated entries from the Featured Products console come first — each
+    // entry may carry a custom picture chosen by the team, which rides along
+    // as `featured_image` so the storefront cards show it.
+    try {
+      const { data, error } = await supabase
+        .from('featured_products')
+        .select(`custom_image, product:products(${productSelect()})`)
+        .eq('is_active', true)
+        .order('sort_order', { ascending: true })
+        .limit(limit)
+      if (!error && Array.isArray(data) && data.length > 0) {
+        const items = data
+          .filter((row) => row.product && row.product.status === 'active')
+          .map((row) => ({
+            ...row.product,
+            featured_image: row.custom_image || (Array.isArray(row.product.images) ? row.product.images[0] : null),
+          }))
+        if (items.length > 0) return { items }
+      }
+    } catch {
+      /* fall through to the classic featured behaviour */
+    }
     const result = await this.listProducts({ perPage: limit, featured: true, sort: 'popular' })
     if (result.items.length === 0) {
       return this.listProducts({ perPage: limit, sort: 'popular' })

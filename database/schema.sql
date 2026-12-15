@@ -198,6 +198,24 @@ create table public.products (
   updated_at          timestamptz not null default now()
 );
 
+-- ── Featured products (see flash_sales_access_featured_products.sql) ───────
+-- Admin-curated "Featured products" strip on the storefront. One row per
+-- product with an optional custom picture and manual ordering; the row —
+-- not products.featured — is the live source once seeded.
+create table public.featured_products (
+  id           uuid primary key default gen_random_uuid(),
+  product_id   uuid not null references public.products(id) on delete cascade,
+  custom_image text,
+  sort_order   integer not null default 0,
+  is_active    boolean not null default true,
+  created_by   uuid references public.profiles(id) on delete set null,
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now(),
+  unique (product_id)
+);
+
+create index if not exists featured_products_active_idx on public.featured_products(is_active, sort_order);
+
 -- ── Shopping ────────────────────────────────────────────────────────────────
 -- Optional per-product variants (color / size / material). Orders and cart
 -- lines reference a variant id and keep a human-readable label snapshot.
@@ -1684,6 +1702,7 @@ insert into public.permissions (key, label, category) values
   ('roles.manage',       'Manage roles & permissions', 'People'),
   ('support.handle',     'Handle support tickets',     'Operations'),
   ('promotions.manage',  'Manage promotions',          'Marketing'),
+  ('flash_sales.manage', 'Manage Flash Sale page',     'Marketing'),
   ('banners.manage',     'Manage banners',             'Marketing'),
   ('reviews.moderate',   'Moderate reviews',           'Marketing'),
   ('reports.view',       'View reports',               'Insights'),

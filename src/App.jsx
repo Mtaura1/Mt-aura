@@ -57,6 +57,7 @@ import AdminReports from './pages/admin/Reports'
 import AdminProfile from './pages/admin/Profile'
 import AdminSettings from './pages/admin/Settings'
 import AdminFlashSales from './pages/admin/FlashSales'
+import AdminFeaturedProducts from './pages/admin/FeaturedProducts'
 import AdminReviews from './pages/admin/Reviews'
 import ErrorBoundary from './components/shared/ErrorBoundary'
 
@@ -75,6 +76,7 @@ import SuperInventory from './pages/superadmin/Inventory'
 import SuperPromotions from './pages/superadmin/Promotions'
 import SuperBanners from './pages/superadmin/Banners'
 import SuperFlashSales from './pages/superadmin/FlashSales'
+import SuperFeaturedProducts from './pages/superadmin/FeaturedProducts'
 import SuperAnalytics from './pages/superadmin/Analytics'
 import SuperReports from './pages/superadmin/Reports'
 import SuperAuditLogs from './pages/superadmin/AuditLogs'
@@ -215,6 +217,16 @@ export default function App() {
                       </ProtectedRoute>
                     }
                   />
+                  {/* Featured Products — every admin can curate the storefront
+                      strip (products.edit is an admin role default). */}
+                  <Route
+                    path="/admin/featured-products"
+                    element={
+                      <ProtectedRoute permission="products.edit">
+                        <AdminFeaturedProducts />
+                      </ProtectedRoute>
+                    }
+                  />
                   <Route
                     path="/admin/orders"
                     element={
@@ -300,7 +312,7 @@ export default function App() {
                   <Route
                     path="/admin/flash-sales"
                     element={
-                      <ProtectedRoute permission="promotions.manage">
+                      <ProtectedRoute permission={['flash_sales.manage', 'promotions.manage']}>
                         <AdminFlashSales />
                       </ProtectedRoute>
                     }
@@ -356,6 +368,7 @@ export default function App() {
                   <Route path="/super-admin/promotions" element={<SuperPromotions />} />
                   <Route path="/super-admin/banners" element={<SuperBanners />} />
                   <Route path="/super-admin/flash-sales" element={<SuperFlashSales />} />
+                  <Route path="/super-admin/featured-products" element={<SuperFeaturedProducts />} />
                   <Route path="/super-admin/analytics" element={<SuperAnalytics />} />
                   <Route path="/super-admin/reports" element={<SuperReports />} />
                   <Route path="/super-admin/audit-logs" element={<SuperAuditLogs />} />

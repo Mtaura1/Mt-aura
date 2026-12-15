@@ -190,6 +190,67 @@ export const adminService = {
     return error ? { error: getErrorMessage(error) } : {}
   },
 
+  // ── Featured Products (curated storefront strip, see featured_products) ──
+  // Every entry can carry a custom picture uploaded by the team and a manual
+  // sort order — everything is manageable from the Featured Products page.
+  async listFeaturedProducts() {
+    try {
+      const { data, error } = await supabase
+        .from('featured_products')
+        .select(
+          '*, product:products(id, name, slug, price, compare_price, images, stock, status, featured)'
+        )
+        .order('sort_order', { ascending: true })
+        .order('created_at', { ascending: false })
+      if (error) throw error
+      return { data: data || [] }
+    } catch (error) {
+      return { error: getErrorMessage(error) }
+    }
+  },
+
+  async saveFeaturedProduct({ id, productId, customImage, isActive, sortOrder, adminId }) {
+    try {
+      const row = {
+        product_id: productId || null,
+        custom_image: (customImage || '').trim() || null,
+        is_active: !!isActive,
+        sort_order: Number(sortOrder) || 0,
+      }
+      if (!row.product_id) throw new Error('Pick a product to feature.')
+
+      if (id) {
+        const { error } = await supabase.from('featured_products').update(row).eq('id', id)
+        if (error) throw error
+      } else {
+        const { error } = await supabase
+          .from('featured_products')
+          .insert({ ...row, created_by: adminId || null })
+        if (error) throw error
+      }
+      // Keep the legacy column in sync so older queries stay truthful.
+      if (row.product_id) {
+        await supabase.from('products').update({ featured: row.is_active }).eq('id', row.product_id)
+      }
+      return {}
+    } catch (error) {
+      return { error: getErrorMessage(error) }
+    }
+  },
+
+  async deleteFeaturedProduct(id, productId) {
+    try {
+      const { error } = await supabase.from('featured_products').delete().eq('id', id)
+      if (error) throw error
+      if (productId) {
+        await supabase.from('products').update({ featured: false }).eq('id', productId)
+      }
+      return {}
+    } catch (error) {
+      return { error: getErrorMessage(error) }
+    }
+  },
+
   // ── Flash Sales (admin-curated promo videos linked to a product) ────────
   async listFlashSales() {
     try {

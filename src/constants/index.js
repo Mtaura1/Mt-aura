@@ -43,6 +43,7 @@ export const PERMISSIONS = [
   { key: 'roles.manage', label: 'Manage roles & permissions', category: 'People' },
   { key: 'support.handle', label: 'Handle support tickets', category: 'Operations' },
   { key: 'promotions.manage', label: 'Manage promotions', category: 'Marketing' },
+  { key: 'flash_sales.manage', label: 'Manage Flash Sale page', category: 'Marketing' },
   { key: 'banners.manage', label: 'Manage banners', category: 'Marketing' },
   { key: 'reviews.moderate', label: 'Moderate reviews', category: 'Marketing' },
   { key: 'reports.view', label: 'View reports', category: 'Insights' },
