@@ -198,6 +198,31 @@ export const marketService = {
     }
   },
 
+  /** Every discounted product on the store, biggest saving first — powers
+   *  the "All deals" collection on the Flash Sale page. */
+  async getAllDeals(limit = 60) {
+    try {
+      const { data, error } = await supabase
+        .from('products')
+        .select(productSelect())
+        .eq('status', 'active')
+        .gt('compare_price', 0)
+        .order('created_at', { ascending: false })
+        .limit(limit)
+      if (error) throw error
+      // Biggest percentage off first (PostgREST cannot order by a computed field).
+      const items = (data || [])
+        .map((p) => ({
+          ...p,
+          _off: p.compare_price > p.price ? (p.compare_price - p.price) / p.compare_price : 0,
+        }))
+        .sort((a, b) => b._off - a._off)
+      return { items }
+    } catch (error) {
+      return { items: [] }
+    }
+  },
+
   /** Admin-curated Flash Sale entries with their linked product's live details. */
   async getFlashSales() {
     try {
