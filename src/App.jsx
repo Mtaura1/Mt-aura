@@ -74,6 +74,7 @@ import SuperRefunds from './pages/superadmin/Refunds'
 import SuperInventory from './pages/superadmin/Inventory'
 import SuperPromotions from './pages/superadmin/Promotions'
 import SuperBanners from './pages/superadmin/Banners'
+import SuperFlashSales from './pages/superadmin/FlashSales'
 import SuperAnalytics from './pages/superadmin/Analytics'
 import SuperReports from './pages/superadmin/Reports'
 import SuperAuditLogs from './pages/superadmin/AuditLogs'
@@ -354,6 +355,7 @@ export default function App() {
                   <Route path="/super-admin/inventory" element={<SuperInventory />} />
                   <Route path="/super-admin/promotions" element={<SuperPromotions />} />
                   <Route path="/super-admin/banners" element={<SuperBanners />} />
+                  <Route path="/super-admin/flash-sales" element={<SuperFlashSales />} />
                   <Route path="/super-admin/analytics" element={<SuperAnalytics />} />
                   <Route path="/super-admin/reports" element={<SuperReports />} />
                   <Route path="/super-admin/audit-logs" element={<SuperAuditLogs />} />

@@ -50,6 +50,7 @@ const NAV = [
     title: 'Marketing',
     items: [
       { to: '/super-admin/promotions', label: 'Promotions', icon: 'tag' },
+      { to: '/super-admin/flash-sales', label: 'Flash Sales', icon: 'zap' },
       { to: '/super-admin/banners', label: 'Banners', icon: 'image' },
     ],
   },
