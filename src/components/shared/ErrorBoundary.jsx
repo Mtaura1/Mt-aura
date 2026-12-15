@@ -40,7 +40,7 @@ export default class ErrorBoundary extends Component {
           </h2>
           <p className="mt-2 text-sm leading-relaxed text-ink-500">
             An unexpected error stopped this page from loading. Your data is safe — try again, and if the problem
-            stays, contact support@mtaura.com.
+            stays, contact mtaurastore@gmail.com.
           </p>
           <p className="mt-3 truncate rounded-lg bg-ink-50 px-3 py-2 font-mono text-[11px] text-ink-500">
             {String(error?.message || error)}

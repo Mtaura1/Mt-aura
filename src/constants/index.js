@@ -4,8 +4,9 @@
 
 export const STORE_NAME = 'MT Aura'
 export const STORE_TAGLINE = 'Shop Smarter, Ship Faster'
-export const SUPPORT_EMAIL = 'support@mtaura.com'
+export const SUPPORT_EMAIL = 'mtaurastore@gmail.com'
 export const SUPPORT_PHONE = '+92 339 8904344'
+export const STORE_ADDRESS = 'Lahore, Punjab, Pakistan'
 
 /** User roles */
 export const ROLES = {
@@ -193,6 +194,7 @@ export const PLATFORM_SETTING_KEYS = [
   { key: 'site_name', label: 'Store name', type: 'text', default: 'MT Aura' },
   { key: 'support_email', label: 'Support email', type: 'text', default: SUPPORT_EMAIL },
   { key: 'support_phone', label: 'Support phone', type: 'text', default: SUPPORT_PHONE },
+  { key: 'store_address', label: 'Store address', type: 'text', default: STORE_ADDRESS },
   { key: 'whatsapp_number', label: 'WhatsApp contact number', type: 'text', default: SUPPORT_PHONE },
   { key: 'bank_transfer_bank_name', label: 'Bank name (bank transfer)', type: 'text', default: '' },
   { key: 'bank_transfer_account_name', label: 'Bank account title', type: 'text', default: '' },

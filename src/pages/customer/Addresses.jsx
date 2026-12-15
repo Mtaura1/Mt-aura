@@ -19,7 +19,7 @@ const EMPTY_FORM = {
   city: '',
   state: '',
   postal_code: '',
-  country: 'United States',
+  country: 'Pakistan',
   is_default: false,
 }
 
@@ -83,7 +83,7 @@ export default function Addresses() {
       city: address.city || '',
       state: address.state || '',
       postal_code: address.postal_code || '',
-      country: address.country || 'United States',
+      country: address.country || 'Pakistan',
       is_default: Boolean(address.is_default),
     })
     setErrors({})

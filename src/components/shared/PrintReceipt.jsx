@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { formatPrice, formatDate, formatDateTime } from '../../utils/format'
-import { STORE_NAME, SUPPORT_EMAIL, PAYMENT_METHOD_MAP } from '../../constants'
+import { STORE_NAME, STORE_ADDRESS, SUPPORT_EMAIL, PAYMENT_METHOD_MAP } from '../../constants'
 
 /**
  * Printable receipts rendered through a React portal on document.body —
@@ -66,7 +66,7 @@ function ReceiptInner({ docTitle, order, refund, customerName }) {
       <div style={styles.brandRow}>
         <div>
           <p style={styles.brand}>{STORE_NAME}</p>
-          <p style={styles.brandSub}>Shop Smarter, Ship Faster · mtaura.com · prices in PKR</p>
+          <p style={styles.brandSub}>Shop Smarter, Ship Faster · {STORE_ADDRESS} · prices in PKR</p>
         </div>
         <div>
           <p style={styles.docTitle}>{docTitle}</p>

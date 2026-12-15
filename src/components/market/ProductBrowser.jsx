@@ -156,10 +156,10 @@ export function ProductBrowser({ mode = 'all' }) {
         </Button>
         <div className="mt-2 flex flex-wrap gap-1.5">
           {[
-            [0, 25],
-            [25, 50],
-            [50, 100],
-            [100, 500],
+            [0, 1000],
+            [1000, 2500],
+            [2500, 5000],
+            [5000, 10000],
           ].map(([lo, hi]) => (
             <button
               key={`${lo}-${hi}`}

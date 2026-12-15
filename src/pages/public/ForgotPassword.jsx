@@ -54,8 +54,8 @@ export default function ForgotPassword() {
         <div className="mt-5 rounded-xl bg-ink-50 p-4 text-left text-xs leading-relaxed text-ink-500">
           <span className="font-bold text-ink-700">No email after a few minutes?</span> Check your spam folder,
           then use “Send again” below. Still stuck? Contact{' '}
-          <a href="mailto:support@mtaura.com" className="font-semibold text-primary-600 hover:underline">
-            support@mtaura.com
+          <a href="mailto:mtaurastore@gmail.com" className="font-semibold text-primary-600 hover:underline">
+            mtaurastore@gmail.com
           </a>
           .
         </div>

@@ -29,6 +29,7 @@ const FIELD_NOTES = {
   site_name: 'Shown across the storefront, transactional emails and invoices.',
   support_email: 'Displayed on the storefront support and contact surfaces.',
   support_phone: 'Displayed on the storefront support and contact surfaces.',
+  store_address: 'Shown in the footer and the contact page head-office card.',
   shipping_fee: 'Flat fee (PKR) added to every order at checkout until the free-shipping threshold is met.',
   free_shipping_threshold: 'Orders with a subtotal above this amount (PKR) ship free.',
   tax_rate: 'Percentage of the order subtotal added as tax at checkout.',

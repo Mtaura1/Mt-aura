@@ -42,7 +42,7 @@ export const authService = {
       const { data: profile } = await supabase.from('profiles').select('*').eq('id', userId).single()
       if (profile?.status === 'banned') {
         await supabase.auth.signOut()
-        return { error: 'This account has been suspended. Contact support@mtaura.com for help.' }
+        return { error: 'This account has been suspended. Contact mtaurastore@gmail.com for help.' }
       }
     }
     return { data }

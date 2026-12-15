@@ -7,7 +7,7 @@ import { Button, Card, Field, Input, Select, Textarea } from '../../components/u
 import { shopService } from '../../services/shopService'
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../context/ToastContext'
-import { SUPPORT_EMAIL, SUPPORT_PHONE, TICKET_CATEGORIES } from '../../constants'
+import { SUPPORT_EMAIL, SUPPORT_PHONE, STORE_ADDRESS, TICKET_CATEGORIES } from '../../constants'
 import { isEmail, isRequired, validateForm } from '../../utils/validate'
 
 const EMPTY_FORM = { name: '', email: '', subject: '', category: 'Order issue', message: '' }
@@ -138,7 +138,7 @@ export default function Contact() {
               </span>
               <span>
                 <span className="block text-xs font-semibold uppercase tracking-wide text-ink-400">Head office</span>
-                <span className="font-semibold">128 Market Street, Suite 300<br />San Francisco, CA 94105</span>
+                <span className="font-semibold">{STORE_ADDRESS}</span>
               </span>
             </li>
           </ul>

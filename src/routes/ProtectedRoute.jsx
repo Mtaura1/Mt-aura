@@ -32,7 +32,7 @@ export function ProtectedRoute({ allowRoles, permission, children }) {
         <EmptyState
           icon={ShieldOff}
           title="Account suspended"
-          description="This account has been suspended by platform administrators. If you believe this is a mistake, contact support@mtaura.com."
+          description="This account has been suspended by platform administrators. If you believe this is a mistake, contact mtaurastore@gmail.com."
           action={
             <Link to="/" className="text-sm font-semibold text-primary-600 hover:underline">
               ← Back to storefront

@@ -73,7 +73,7 @@ const SECTIONS = [
   {
     title: 'Governing Law & Changes',
     paras: [
-      'These terms are governed by the laws of the State of California, United States, without regard to conflict-of-law principles. Disputes will first be addressed through our support process; formal claims are subject to the jurisdiction of the courts located in San Francisco County, California.',
+      'These terms are governed by the laws of the Islamic Republic of Pakistan, without regard to conflict-of-law principles. Disputes will first be addressed through our support process; formal claims are subject to the jurisdiction of the courts located in Lahore, Punjab, Pakistan.',
       'If any provision of these terms is found unenforceable, the remaining provisions stay in full force. You can review the current version of these terms at any time on this page — material changes will be announced on the platform before they take effect.',
     ],
   },

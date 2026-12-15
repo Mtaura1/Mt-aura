@@ -313,7 +313,7 @@ export default function Admins() {
               value={createForm.email}
               error={createErrors.email}
               onChange={(e) => setCreateForm({ ...createForm, email: e.target.value })}
-              placeholder="alex@mtaura.com"
+              placeholder="alex@gmail.com"
               autoComplete="off"
             />
           </Field>

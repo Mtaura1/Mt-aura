@@ -12,7 +12,7 @@ import { marketService } from '../services/marketService'
 import { authService } from '../services/authService'
 import { WhatsAppButton } from '../components/shared/WhatsAppButton'
 import { useSiteSettings, freeShippingLabel, formatMoneyShort } from '../hooks/useSiteSettings'
-import { STORE_NAME, STORE_TAGLINE, SUPPORT_EMAIL, SUPPORT_PHONE, ROLE_LABELS } from '../constants'
+import { STORE_NAME, STORE_TAGLINE, SUPPORT_EMAIL, SUPPORT_PHONE, STORE_ADDRESS, ROLE_LABELS } from '../constants'
 import { cn, initials } from '../utils/format'
 import { Logo } from '../components/market/Logo'
 
@@ -489,7 +489,7 @@ export default function MarketLayout() {
               <li><Link to="/products" className="transition-colors hover:text-primary-400">All products</Link></li>
               <li><Link to="/products?sort=popular" className="transition-colors hover:text-primary-400">Best sellers</Link></li>
               <li><Link to="/products?sort=rating" className="transition-colors hover:text-primary-400">Top rated</Link></li>
-              <li><Link to="/products?sort=price_asc" className="transition-colors hover:text-primary-400">Deals under $25</Link></li>
+              <li><Link to="/products?sort=price_asc" className="transition-colors hover:text-primary-400">Lowest price deals</Link></li>
               <li><Link to="/cart" className="transition-colors hover:text-primary-400">Your cart</Link></li>
             </ul>
           </div>
@@ -508,7 +508,7 @@ export default function MarketLayout() {
             <ul className="space-y-3 text-sm">
               <li className="flex items-start gap-2.5">
                 <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-primary-500" />
-                128 Market Street, Suite 300<br />San Francisco, CA 94105
+                {siteSettings?.store_address || STORE_ADDRESS}
               </li>
               <li className="flex items-center gap-2.5">
                 <Phone className="h-4 w-4 shrink-0 text-primary-500" />

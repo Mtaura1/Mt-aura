@@ -7,7 +7,7 @@ const QUICK_LINKS = [
   { to: '/products?sort=popular', label: 'Best sellers', icon: Flame },
   { to: '/products?sort=rating', label: 'Top rated', icon: Star },
   { to: '/products?sort=newest', label: 'Newest', icon: Sparkles },
-  { to: '/products?max=25', label: 'Deals under $25', icon: null },
+  { to: '/products?max=1000', label: 'Deals under Rs 1,000', icon: null },
 ]
 
 export default function Products() {

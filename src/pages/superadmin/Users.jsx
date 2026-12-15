@@ -440,7 +440,7 @@ export default function Users() {
               value={createForm.email}
               error={createErrors.email}
               onChange={(e) => setCreateForm({ ...createForm, email: e.target.value })}
-              placeholder="jane@mtaura.com"
+              placeholder="jane@gmail.com"
               autoComplete="off"
             />
           </Field>
