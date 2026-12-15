@@ -749,12 +749,14 @@ export default function ProductForm() {
         ? `Product updated successfully.${deduped.length ? ` ${deduped.length} option(s) saved.` : ''}`
         : `Product created successfully.${deduped.length ? ` ${deduped.length} option(s) added.` : ''}`
     )
-    navigate('/admin/products')
+    // Return to the catalog list of the console the editor was opened from.
+    navigate(profile?.role === 'super_admin' ? '/super-admin/products' : '/admin/products')
   }
 
   const discount = discountPercent(values.price, values.compare_price)
   // Item codes are editable while uploading a product; after that, super admins only.
   const canEditCode = !isEdit || profile?.role === 'super_admin'
+  const backToList = () => navigate(profile?.role === 'super_admin' ? '/super-admin/products' : '/admin/products')
 
   // ── Permission guard (belt & braces — routes already protect this page)
   if (!hasPermission(requiredPermission)) {
@@ -782,7 +784,7 @@ export default function ProductForm() {
             title="We could not find that product"
             description="It may have been deleted or is outside your assigned catalog."
             action={
-              <Button variant="outline" onClick={() => navigate('/admin/products')}>
+              <Button variant="outline" onClick={backToList}>
                 Back to products
               </Button>
             }

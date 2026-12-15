@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, Clock, Flame, Percent, Timer, Zap } from 'lucide-react'
 import { EmptyState, Skeleton } from '../../components/ui'
@@ -6,6 +6,7 @@ import { RatingStars } from '../../components/shared/RatingStars'
 import { PriceTag } from '../../components/shared/PriceTag'
 import { ProductCard } from '../../components/market/ProductCard'
 import { marketService } from '../../services/marketService'
+import { soonestEnding, useCountdown } from '../../hooks/useCountdown'
 import { cn } from '../../utils/format'
 
 const FALLBACK_IMG = (seed) => `https://picsum.photos/seed/${encodeURIComponent(seed || 'mt-aura-flash')}/640/640`
@@ -19,28 +20,6 @@ const FALLBACK_IMG = (seed) => `https://picsum.photos/seed/${encodeURIComponent(
  * product, whose live details (price, discount, rating, stock) are reflected
  * right on the card, exactly like the product detail page shows.
  */
-
-/** Ticking countdown to a future ISO timestamp; null when there is none. */
-function useCountdown(targetIso) {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    if (!targetIso) return undefined
-    const t = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(t)
-  }, [targetIso])
-  return useMemo(() => {
-    if (!targetIso) return null
-    const ms = new Date(targetIso).getTime() - now
-    if (Number.isNaN(ms) || ms <= 0) return null
-    const total = Math.floor(ms / 1000)
-    return {
-      d: Math.floor(total / 86400),
-      h: Math.floor((total % 86400) / 3600),
-      m: Math.floor((total % 3600) / 60),
-      s: total % 60,
-    }
-  }, [targetIso, now])
-}
 
 function CountdownBox({ value, label }) {
   return (
@@ -233,13 +212,9 @@ export default function FlashSale() {
   }, [])
 
   // Soonest future "ends at" across the visible entries drives the countdown.
-  const endsAt = useMemo(() => {
-    const times = (sales || [])
-      .map((s) => (s.ends_at ? new Date(s.ends_at).getTime() : null))
-      .filter((t) => t && t > Date.now())
-    return times.length ? Math.min(...times) : null
-  }, [sales])
-  const left = useCountdown(endsAt ? new Date(endsAt).toISOString() : null)
+  const left = useCountdown(
+    soonestEnding(sales || []) ? new Date(soonestEnding(sales || [])).toISOString() : null
+  )
 
   return (
     <div className="pb-14">
@@ -255,8 +230,13 @@ export default function FlashSale() {
               <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-400/15 ring-1 ring-amber-300/30">
                 <Zap className="h-6 w-6 fill-amber-400 text-amber-400" />
               </span>
-              Flash Sale
+              <span className="bg-gradient-to-r from-amber-300 via-red-400 to-amber-300 bg-clip-text italic text-transparent">
+                Aura Drops
+              </span>
             </h1>
+            <p className="-mt-3 text-xs font-bold uppercase tracking-[0.25em] text-amber-300/90">
+              The official MT Aura flash sale stage
+            </p>
             <p className="max-w-xl text-sm leading-relaxed text-ink-300">
               Hand-picked video drops plus every discounted product on the store, collected in one place — watch
               the video, tap the deal, and the product opens with every detail. When it's gone, it's gone.

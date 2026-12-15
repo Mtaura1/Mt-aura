@@ -1,9 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, ShieldCheck, Sparkles, Zap } from 'lucide-react'
+import { ArrowRight, Flame, ShieldCheck, Sparkles, Zap } from 'lucide-react'
 import { LinkButton } from '../../components/ui'
 import { ProductCard } from '../../components/market/ProductCard'
+import { RatingStars } from '../../components/shared/RatingStars'
+import { PriceTag } from '../../components/shared/PriceTag'
 import { marketService } from '../../services/marketService'
+import { soonestEnding, useCountdown } from '../../hooks/useCountdown'
 
 const FALLBACK_IMG = (seed) => `https://picsum.photos/seed/${encodeURIComponent(seed || 'mt-aura')}/640/640`
 
@@ -217,6 +220,206 @@ function HeroCarousel({ banners }) {
   )
 }
 
+/* ── Aura Drops — the store's signature flash-sale stage ───────────────────
+   A stage that looks like nothing else on the storefront: electric ticker
+   marquee, glowing red bolt wordmark, live countdown and autoplaying video
+   drop cards pulled from the admin's Flash Sales console. */
+
+const TICKER_ITEMS = [
+  'Aura Drops live',
+  'Lightning deals',
+  'Watch · Tap · Grab',
+  'Gone in a flash',
+  'Limited drops daily',
+]
+
+/** Autoplaying, muted, looping drop video — plays while on screen. */
+function DropVideo({ src, poster, discount = 0 }) {
+  const videoRef = useRef(null)
+  const wrapRef = useRef(null)
+
+  useEffect(() => {
+    const el = wrapRef.current
+    if (!el) return undefined
+    if (typeof IntersectionObserver === 'undefined') {
+      videoRef.current?.play().catch(() => {})
+      return undefined
+    }
+    const io = new IntersectionObserver(
+      ([entry]) => {
+        const v = videoRef.current
+        if (!v) return
+        if (entry.isIntersecting) v.play().catch(() => {})
+        else v.pause()
+      },
+      { threshold: 0.3 }
+    )
+    io.observe(el)
+    return () => io.disconnect()
+  }, [src])
+
+  return (
+    <div ref={wrapRef} className="relative aspect-video w-full overflow-hidden bg-black">
+      <video
+        ref={videoRef}
+        src={src}
+        poster={poster || undefined}
+        muted
+        loop
+        playsInline
+        preload="metadata"
+        controlsList="nodownload noplaybackrate noremoteplayback"
+        disablePictureInPicture
+        onContextMenu={(e) => e.preventDefault()}
+        className="h-full w-full object-cover"
+      />
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-black/50 to-transparent" />
+      {discount > 0 && (
+        <span className="pointer-events-none absolute right-2.5 top-2.5 rounded-full bg-amber-400 px-2 py-0.5 text-[11px] font-extrabold tracking-tight text-ink-950 shadow-lg">
+          -{discount}%
+        </span>
+      )}
+    </div>
+  )
+}
+
+function DropCard({ sale, index }) {
+  const product = sale.product
+  const images = Array.isArray(product?.images) ? product.images : []
+  const poster = images[0] || null
+  const off =
+    product && product.compare_price > 0 && product.compare_price > product.price
+      ? Math.round(((product.compare_price - product.price) / product.compare_price) * 100)
+      : 0
+
+  const card = (
+    <div className="flex h-full flex-col overflow-hidden rounded-2xl bg-white/5 ring-1 ring-white/10 backdrop-blur transition-all duration-300 hover:-translate-y-1 hover:bg-white/10 hover:ring-amber-300/40">
+      <DropVideo src={sale.video_url} poster={poster} discount={off} />
+      <div className="flex flex-1 flex-col gap-2.5 p-4">
+        <div>
+          <h3 className="line-clamp-1 font-display text-sm font-extrabold text-white">{sale.title}</h3>
+          {product && <p className="mt-0.5 line-clamp-1 text-xs text-ink-400">{product.name}</p>}
+        </div>
+        {product ? (
+          <div className="mt-auto flex items-center justify-between gap-2">
+            <PriceTag price={product.price} comparePrice={product.compare_price} size="sm" />
+            <RatingStars value={product.rating || 0} count={product.review_count} size="xs" />
+          </div>
+        ) : (
+          <p className="mt-auto text-[11px] font-semibold uppercase tracking-wide text-ink-400">
+            Limited drop — contact us to order
+          </p>
+        )}
+      </div>
+    </div>
+  )
+
+  if (!product) return <div className="w-64 shrink-0 snap-start">{card}</div>
+  return (
+    <Link
+      to={`/product/${product.slug}`}
+      className="block w-64 shrink-0 snap-start animate-slide-up"
+      style={{ animationDelay: `${Math.min(index * 70, 420)}ms` }}
+    >
+      {card}
+    </Link>
+  )
+}
+
+function CountdownCell({ value, label }) {
+  return (
+    <span className="flex flex-col items-center">
+      <span className="flex h-9 w-10 items-center justify-center rounded-lg bg-white/10 font-mono text-base font-bold tabular-nums text-white ring-1 ring-amber-300/30">
+        {String(value).padStart(2, '0')}
+      </span>
+      <span className="mt-1 text-[9px] font-bold uppercase tracking-widest text-ink-400">{label}</span>
+    </span>
+  )
+}
+
+function AuraDrops({ sales }) {
+  const endMs = soonestEnding(sales)
+  const left = useCountdown(endMs ? new Date(endMs).toISOString() : null)
+  const ticker = [...TICKER_ITEMS, ...TICKER_ITEMS]
+
+  return (
+    <section className="relative mt-8 overflow-hidden bg-ink-900">
+      {/* Electric glows — no other storefront section uses this treatment */}
+      <div className="pointer-events-none absolute -left-24 top-6 h-80 w-80 rounded-full bg-red-600/25 blur-3xl" />
+      <div className="pointer-events-none absolute -right-24 bottom-6 h-80 w-80 rounded-full bg-amber-500/15 blur-3xl" />
+
+      {/* Signature ticker marquee */}
+      <div className="relative overflow-hidden border-b border-white/10 bg-gradient-to-r from-red-600 via-red-500 to-amber-500 py-1.5">
+        <div className="flex w-max animate-marquee items-center gap-8 whitespace-nowrap px-4">
+          {ticker.map((text, i) => (
+            <span
+              key={i}
+              className="flex items-center gap-8 text-[11px] font-extrabold uppercase tracking-[0.28em] text-white"
+            >
+              {text}
+              <Zap className="h-3 w-3 fill-ink-950 text-ink-950" />
+            </span>
+          ))}
+        </div>
+      </div>
+
+      <div className="container-app py-8 sm:py-10">
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-4">
+            {/* Bolt wordmark — the unique Aura Drops brand block */}
+            <span className="flex h-14 w-14 rotate-3 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400 to-red-500 shadow-pop">
+              <Zap className="h-7 w-7 fill-ink-950 text-ink-950" />
+            </span>
+            <div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h2 className="bg-gradient-to-r from-amber-300 via-red-400 to-amber-300 bg-clip-text font-display text-2xl font-black uppercase italic tracking-tight text-transparent sm:text-3xl">
+                  Aura Drops
+                </h2>
+                <span className="flex items-center gap-1.5 rounded-full bg-red-500 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-widest text-white shadow-lg">
+                  <span className="relative flex h-1.5 w-1.5">
+                    <span className="absolute inline-flex h-full w-full animate-ping-slow rounded-full bg-white" />
+                    <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-white" />
+                  </span>
+                  Live
+                </span>
+              </div>
+              <p className="mt-1 max-w-md text-xs leading-relaxed text-ink-400 sm:text-sm">
+                MT Aura's lightning flash-sale stage — video drops with real product pricing. Watch, tap, grab
+                before they vanish.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-4">
+            {left && (
+              <div className="flex items-end gap-2">
+                {left.d > 0 && <CountdownCell value={left.d} label="Days" />}
+                <CountdownCell value={left.h} label="Hrs" />
+                <CountdownCell value={left.m} label="Min" />
+                <CountdownCell value={left.s} label="Sec" />
+              </div>
+            )}
+            <LinkButton
+              to="/flash-sale"
+              size="sm"
+              className="!bg-amber-400 !text-ink-950 shadow-none hover:!bg-amber-300"
+            >
+              Enter the Drop Zone <Zap className="h-3.5 w-3.5 fill-current" />
+            </LinkButton>
+          </div>
+        </div>
+
+        {/* Video drop cards — horizontal snap rail, phones swipe, desktop scrolls */}
+        <div className="flex snap-x gap-4 overflow-x-auto pb-1 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+          {sales.map((sale, i) => (
+            <DropCard key={sale.id} sale={sale} index={i} />
+          ))}
+        </div>
+      </div>
+    </section>
+  )
+}
+
 /* ── Skeleton helpers ─────────────────────────────────────────────────────── */
 
 function CategorySkeleton({ count = 8 }) {
@@ -271,6 +474,7 @@ function ProductGridSkeleton({ count = 12 }) {
 export default function Home() {
   const [heroBanners, setHeroBanners] = useState(null) // null = loading
   const [categories, setCategories] = useState(null)
+  const [drops, setDrops] = useState(null)
   const [deals, setDeals] = useState(null)
   const [featured, setFeatured] = useState(null)
   const [promoBanner, setPromoBanner] = useState(null)
@@ -280,12 +484,24 @@ export default function Home() {
   useEffect(() => {
     marketService.getBanners('hero').then(({ data }) => setHeroBanners(data || []))
     marketService.listCategories().then(({ data }) => setCategories(data || []))
+    marketService.getFlashSales().then(({ items }) => setDrops(items || []))
     marketService.getDeals(8).then(({ items }) => setDeals(items || []))
     marketService.getFeaturedProducts(12).then(({ items }) => setFeatured(items || []))
     marketService.getBanners('category').then(({ data }) => setPromoBanner((data || [])[0] || null))
     marketService.getNewArrivals(10).then(({ items }) => setNewArrivals(items || []))
     marketService.listProducts({ perPage: 6, sort: 'rating' }).then(({ items }) => setTopRated(items || []))
   }, [])
+
+  // De-duplication — a product featured in the Aura Drops stage above never
+  // appears twice in the hot-deals strip below.
+  const dropProductIds = useMemo(
+    () => new Set((drops || []).map((s) => s.product?.id).filter(Boolean)),
+    [drops]
+  )
+  const hotDeals = useMemo(
+    () => (deals ? deals.filter((p) => !dropProductIds.has(p.id)) : null),
+    [deals, dropProductIds]
+  )
 
   return (
     <div className="pb-12">
@@ -298,7 +514,12 @@ export default function Home() {
         )}
       </section>
 
-      {/* b. Category circles */}
+      {/* b. Aura Drops — the signature flash-sale stage (only when the admin
+            has live drops; nothing renders when the list is empty, so the
+            section never appears twice or half-baked) */}
+      {Array.isArray(drops) && drops.length > 0 && <AuraDrops sales={drops} />}
+
+      {/* c. Category circles */}
       {categories === null ? (
         <section className="container-app pt-10">
           <SectionHeader title="Shop by category" subtitle="Find exactly what you need, faster" />
@@ -336,8 +557,9 @@ export default function Home() {
         </section>
       ) : null}
 
-      {/* c. Flash deals strip */}
-      {deals === null ? (
+      {/* d. Today's hot deals — discounted products strip. Deliberately NOT
+            named "flash" and deduped against the Aura Drops stage above. */}
+      {hotDeals === null ? (
         <section className="container-app pt-10">
           <div className="rounded-3xl bg-ink-900 p-6 sm:p-8">
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
@@ -347,18 +569,15 @@ export default function Home() {
             <DealSkeleton />
           </div>
         </section>
-      ) : deals.length > 0 ? (
+      ) : hotDeals.length > 0 ? (
         <section className="container-app pt-10">
           <div className="rounded-3xl bg-ink-900 p-6 sm:p-8">
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-3">
                 <h2 className="flex items-center gap-2 font-display text-xl font-extrabold text-white sm:text-2xl">
-                  <Zap className="h-5 w-5 fill-amber-400 text-amber-400" /> Flash Deals
+                  <Flame className="h-5 w-5 fill-red-500 text-red-500" /> Today's hot deals
                 </h2>
-                <span className="flex items-center gap-1.5 rounded-full bg-red-500/15 px-3 py-1 text-xs font-bold text-red-300 ring-1 ring-red-400/30">
-                  <span className="h-1.5 w-1.5 animate-pulse-soft rounded-full bg-red-400" /> Ends tonight
-                </span>
-                <span className="hidden text-xs text-ink-400 sm:block">Deals refresh daily at midnight</span>
+                <span className="hidden text-xs text-ink-400 sm:block">Fresh discounts, updated daily</span>
               </div>
               <LinkButton
                 to="/products?sort=popular"
@@ -369,7 +588,7 @@ export default function Home() {
               </LinkButton>
             </div>
             <div className="flex snap-x gap-4 overflow-x-auto pb-1 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
-              {deals.map((p, i) => (
+              {hotDeals.map((p, i) => (
                 <div
                   key={p.id}
                   className="w-56 shrink-0 snap-start animate-slide-up"

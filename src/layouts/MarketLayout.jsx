@@ -257,7 +257,7 @@ export default function MarketLayout() {
 
   const navLinks = [
     { to: '/', label: 'Home' },
-    { to: '/flash-sale', label: 'Flash Sale' },
+    { to: '/flash-sale', label: 'Aura Drops' },
     { to: '/products', label: 'Shop All' },
     { to: '/about', label: 'About' },
     { to: '/contact', label: 'Contact' },

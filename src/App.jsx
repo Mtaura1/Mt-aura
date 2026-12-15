@@ -360,6 +360,11 @@ export default function App() {
                   <Route path="/super-admin/permissions" element={<SuperPermissions />} />
                   <Route path="/super-admin/access" element={<SuperAccess />} />
                   <Route path="/super-admin/products" element={<SuperProducts />} />
+                  {/* Full product editor inside the Super Admin console — the
+                      Super Admin can do everything an admin can do, without
+                      being bounced into the admin dashboard. */}
+                  <Route path="/super-admin/products/new" element={<AdminProductForm />} />
+                  <Route path="/super-admin/products/:id/edit" element={<AdminProductForm />} />
                   <Route path="/super-admin/categories" element={<SuperCategories />} />
                   <Route path="/super-admin/orders" element={<SuperOrders />} />
                   <Route path="/super-admin/payments" element={<SuperPayments />} />

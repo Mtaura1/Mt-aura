@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ExternalLink, PackageSearch, Pencil, Search, Star, Trash2, UserCog } from 'lucide-react'
+import { ExternalLink, PackageSearch, Pencil, Plus, Search, Star, Trash2, UserCog } from 'lucide-react'
 import {
   Badge,
   Button,
@@ -322,7 +322,7 @@ export default function Products() {
             size="xs"
             className="px-2"
             title="Open the full product editor (delivery fee, estimates, guarantee, photos…)"
-            onClick={() => navigate(`/admin/products/${p.id}/edit`)}
+            onClick={() => navigate(`/super-admin/products/${p.id}/edit`)}
             aria-label={`Open full editor for ${p.name}`}
           >
             <ExternalLink className="h-3.5 w-3.5" />
@@ -353,6 +353,11 @@ export default function Products() {
       <PageHeader
         title="Products"
         description="The entire platform catalog — edit, assign and curate every product"
+        actions={
+          <Button onClick={() => navigate('/super-admin/products/new')}>
+            <Plus className="h-4 w-4" /> New product
+          </Button>
+        }
       />
 
       {/* Summary chips */}
