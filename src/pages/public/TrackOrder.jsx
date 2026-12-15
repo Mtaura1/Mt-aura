@@ -244,11 +244,15 @@ export default function TrackOrder() {
                 </div>
               </Card>
 
-              {/* Bank transfer proof (payment still pending) */}
-              {order.payment_method === 'bank_transfer' && order.payment_status !== 'paid' && (
+              {/* Advance payment / bank transfer — submit proof while unpaid.
+                  Shows for any order with the per-product "advance payment"
+                  toggle ON (COD or bank transfer) or classic bank transfers. */}
+              {(order.needs_advance_payment || order.payment_method === 'bank_transfer') &&
+                order.payment_status !== 'paid' && (
                 <PaymentProofForm
                   orderNumber={order.order_number}
                   defaultPhone={phone}
+                  defaultAmount={order.total}
                   className="animate-slide-up"
                 />
               )}

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, ChevronLeft, ChevronRight, ShieldCheck, Sparkles, Zap } from 'lucide-react'
+import { ArrowRight, ShieldCheck, Sparkles, Zap } from 'lucide-react'
 import { LinkButton } from '../../components/ui'
 import { ProductCard } from '../../components/market/ProductCard'
 import { marketService } from '../../services/marketService'
@@ -136,7 +136,7 @@ function HeroCarousel({ banners }) {
         key={banner.id}
         className="relative h-[380px] overflow-hidden rounded-3xl bg-gradient-to-r from-ink-900 via-ink-900 to-primary-700 shadow-card animate-fade-in sm:h-[440px] lg:h-[480px]"
       >
-        {/* Banner image (right side on desktop) */}
+        {/* Banner image — desktop keeps the wide right-side creative… */}
         <div className="absolute inset-y-0 right-0 hidden w-1/2 md:block">
           <SmartImage
             src={banner.image_url}
@@ -147,6 +147,21 @@ function HeroCarousel({ banners }) {
           />
           <div className="absolute inset-0 bg-gradient-to-r from-ink-900 via-ink-900/50 to-transparent" />
         </div>
+
+        {/* …while phones get their own dedicated creative — uploaded separately
+            at the right size, so nothing stretches and no text ever clashes. */}
+        {banner.mobile_image_url && (
+          <div className="absolute inset-0 md:hidden">
+            <SmartImage
+              src={banner.mobile_image_url}
+              seed={`hero-mobile-${banner.id}`}
+              alt={banner.title || 'MT Aura promotion'}
+              eager
+              className="h-full w-full object-cover"
+            />
+            <div className="absolute inset-0 bg-gradient-to-r from-ink-900/90 via-ink-900/55 to-ink-900/20" />
+          </div>
+        )}
 
         {/* Copy */}
         <div className="relative z-10 flex h-full max-w-2xl flex-col items-start justify-center gap-4 p-7 sm:p-12">
@@ -181,40 +196,22 @@ function HeroCarousel({ banners }) {
         </div>
       </div>
 
-      {/* Prev / next arrows */}
+      {/* Slides advance automatically — tap a dot to jump. No arrows: the
+          carousel moves by itself on desktop and mobile alike. */}
       {count > 1 && (
-        <>
-          <button
-            type="button"
-            onClick={() => setIndex((i) => (i - 1 + count) % count)}
-            aria-label="Previous slide"
-            className="absolute left-3 top-1/2 z-20 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/10 text-white ring-1 ring-white/20 backdrop-blur transition-all hover:bg-white/25"
-          >
-            <ChevronLeft className="h-5 w-5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setIndex((i) => (i + 1) % count)}
-            aria-label="Next slide"
-            className="absolute right-3 top-1/2 z-20 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/10 text-white ring-1 ring-white/20 backdrop-blur transition-all hover:bg-white/25"
-          >
-            <ChevronRight className="h-5 w-5" />
-          </button>
-          {/* Dot indicators */}
-          <div className="absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 gap-1.5">
-            {banners.map((b, i) => (
-              <button
-                key={b.id}
-                type="button"
-                onClick={() => setIndex(i)}
-                aria-label={`Go to slide ${i + 1}`}
-                className={`h-2 rounded-full transition-all ${
-                  i === index ? 'w-6 bg-white' : 'w-2 bg-white/40 hover:bg-white/70'
-                }`}
-              />
-            ))}
-          </div>
-        </>
+        <div className="absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 gap-1.5">
+          {banners.map((b, i) => (
+            <button
+              key={b.id}
+              type="button"
+              onClick={() => setIndex(i)}
+              aria-label={`Go to slide ${i + 1}`}
+              className={`h-2 rounded-full transition-all ${
+                i === index ? 'w-6 bg-white' : 'w-2 bg-white/40 hover:bg-white/70'
+              }`}
+            />
+          ))}
+        </div>
       )}
     </div>
   )

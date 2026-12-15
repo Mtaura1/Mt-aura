@@ -34,6 +34,7 @@ const EMPTY_FORM = {
   title: '',
   subtitle: '',
   image_url: '',
+  mobile_image_url: '',
   link_url: '',
   position: 'hero',
   sort_order: '0',
@@ -131,6 +132,7 @@ export default function Banners() {
       title: banner.title || '',
       subtitle: banner.subtitle || '',
       image_url: banner.image_url || '',
+      mobile_image_url: banner.mobile_image_url || '',
       link_url: banner.link_url || '',
       position: banner.position || 'hero',
       sort_order: banner.sort_order !== null && banner.sort_order !== undefined ? String(banner.sort_order) : '0',
@@ -148,6 +150,16 @@ export default function Banners() {
     const next = validateForm(values, {
       title: (v) => isRequired(v, 'Title'),
       image_url: (v) => isUrl(v, 'Image URL'),
+      mobile_image_url: (v) => {
+        if (!v) return null // mobile creative is optional
+        try {
+          const u = new URL(v)
+          if (!['http:', 'https:'].includes(u.protocol)) return 'The mobile image URL must start with http(s)://'
+          return null
+        } catch {
+          return 'Enter a valid mobile image URL.'
+        }
+      },
       link_url: (v) => {
         if (!v) return null
         if (v.startsWith('/')) return null // internal route
@@ -185,6 +197,7 @@ export default function Banners() {
       title: values.title.trim(),
       subtitle: values.subtitle.trim(),
       image_url: values.image_url.trim() || null,
+      mobile_image_url: values.mobile_image_url.trim() || null,
       link_url: values.link_url.trim() || null,
       position: values.position,
       sort_order: Number(values.sort_order || 0),
@@ -309,6 +322,7 @@ export default function Banners() {
                       <Badge color={banner.is_active !== false ? 'green' : 'gray'} dot>
                         {banner.is_active !== false ? 'Live' : 'Hidden'}
                       </Badge>
+                      {banner.mobile_image_url && <Badge color="blue">Mobile creative</Badge>}
                     </div>
                     <Toggle size="sm" checked={banner.is_active !== false} onChange={() => toggleActive(banner)} />
                   </div>
@@ -370,6 +384,31 @@ export default function Banners() {
               hint="Wide (16:9) JPG / PNG / WebP up to 5 MB — stored in the banners bucket."
             />
           </div>
+
+          <div className="sm:col-span-2">
+            <ImageUploader
+              bucket="banners"
+              folder="hero-mobile"
+              value={values.mobile_image_url ? [values.mobile_image_url] : []}
+              onChange={(urls) => setField('mobile_image_url', urls[0] || '')}
+              max={1}
+              label="Upload mobile image (optional — dedicated phone creative)"
+              hint="Vertical or square image sized for phones (e.g. 1080 × 1350). Phones show this instead of the wide banner — no stretching, no cropped text."
+            />
+          </div>
+
+          <Field
+            label="…or paste a mobile image URL"
+            error={errors.mobile_image_url}
+            hint="Direct link to the phone-sized creative, e.g. from Supabase Storage."
+            className="sm:col-span-2"
+          >
+            <Input
+              value={values.mobile_image_url}
+              onChange={(e) => setField('mobile_image_url', e.target.value)}
+              placeholder="https://…/banner-mobile.jpg"
+            />
+          </Field>
 
           <Field
             label="…or paste an image URL"

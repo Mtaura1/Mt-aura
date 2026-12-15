@@ -848,8 +848,8 @@ export const shopService = {
     }
   },
 
-  /** Submit the bank-transfer evidence (screenshot + date/time + txn id). */
-  async submitPaymentProof({ orderNumber, phone, paymentDate = '', transactionId = '', screenshotPath = '', notes = '' }) {
+  /** Submit the payment evidence (screenshot + amount + date/time + txn id). */
+  async submitPaymentProof({ orderNumber, phone, paymentDate = '', transactionId = '', screenshotPath = '', notes = '', amount = null }) {
     try {
       const { data, error } = await supabase.rpc('submit_payment_proof', {
         p_order_number: orderNumber,
@@ -858,6 +858,7 @@ export const shopService = {
         p_transaction_id: transactionId,
         p_screenshot_path: screenshotPath,
         p_notes: notes,
+        p_amount: amount,
       })
       if (error) throw error
       return { data }

@@ -123,6 +123,9 @@ export default function Cart() {
   const [placing, setPlacing] = useState(false)
   const [placedOrder, setPlacedOrder] = useState(null)
   const [placedPhone, setPlacedPhone] = useState('')
+  // Server-side verdict on whether this order needs an advance payment
+  // (any ordered product with the "advance payment" toggle ON).
+  const [trackInfo, setTrackInfo] = useState(null)
   const [removeTarget, setRemoveTarget] = useState(null)
   const [removing, setRemoving] = useState(false)
 
@@ -343,9 +346,27 @@ export default function Cart() {
     await clearCart()
   }
 
-  /* ── Success screen (modal only) ─────────────────────────────────────── */
+  /* ── Success screen (modal only) ───────────────────────────────────── */
+  // Ask the server whether this order requires an advance payment — true
+  // when any product in it has the toggle ON. Works for guests (no login)
+  // and members, COD or bank transfer alike.
+  useEffect(() => {
+    if (!placedOrder?.order_number || !placedPhone) {
+      setTrackInfo(null)
+      return
+    }
+    let alive = true
+    shopService.trackGuestOrder(placedOrder.order_number, placedPhone).then(({ data }) => {
+      if (alive) setTrackInfo(data || null)
+    })
+    return () => {
+      alive = false
+    }
+  }, [placedOrder, placedPhone])
+
   if (placedOrder) {
     const isBank = placedOrder.payment_method === 'bank_transfer'
+    const needsAdvance = Boolean(trackInfo?.needs_advance_payment) || isBank
     return (
       <div className="container-app px-4 py-8 sm:px-6 lg:px-8">
         <Modal open onClose={() => navigate('/products')} title="Order confirmed" size="md">
@@ -378,12 +399,14 @@ export default function Cart() {
                 : 'Track it anytime under My Orders — we also sent you a notification.'}
             </p>
 
-            {/* Bank transfer — submit the proof right here */}
-            {isBank && (
+            {/* Advance payment — submit the proof right here (also for COD
+                orders whose products have the advance toggle ON) */}
+            {needsAdvance && (
               <div className="mt-4 w-full text-left">
                 <PaymentProofForm
                   orderNumber={placedOrder.order_number}
                   defaultPhone={placedPhone}
+                  defaultAmount={placedOrder.total}
                   className="animate-slide-up"
                 />
               </div>

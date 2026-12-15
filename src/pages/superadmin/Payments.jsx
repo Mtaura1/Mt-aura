@@ -151,8 +151,8 @@ function PaymentProofsSection() {
   return (
     <Card className="mb-4 animate-slide-up">
       <CardHeader
-        title="Bank transfer proofs"
-        subtitle="Buyers upload their payment screenshot, date/time and transaction ID — verify to mark the order paid."
+        title="Payment proofs"
+        subtitle="Buyers upload their payment screenshot, amount, date/time and transaction ID — verify to mark the order paid."
         action={
           <div className="flex items-center gap-2">
             {pendingCount > 0 && (
@@ -226,6 +226,11 @@ function PaymentProofsSection() {
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-bold text-ink-900">{p.order_number}</span>
                 <ProofBadge status={p.status} />
+                {p.amount != null && (
+                  <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-700 ring-1 ring-amber-200">
+                    {formatPrice(p.amount)}
+                  </span>
+                )}
               </div>
               <p className="mt-1 text-xs text-ink-500">
                 {p.payment_date ? <>Paid at <b className="text-ink-700">{p.payment_date.replace('T', ' ')}</b> · </> : null}

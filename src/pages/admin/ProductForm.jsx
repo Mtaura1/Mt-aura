@@ -21,6 +21,7 @@ import {
   ShieldCheck,
   Film,
   Play,
+  Landmark,
 } from 'lucide-react'
 import {
   Card,
@@ -89,6 +90,7 @@ const DEFAULT_VALUES = {
   status: 'draft',
   featured: false,
   delivery_fee_mode: 'default',
+  advance_payment: false,
   delivery_fee: '',
   delivery_days_min: '',
   delivery_days_max: '',
@@ -462,6 +464,7 @@ export default function ProductForm() {
           status: p.status || 'draft',
           featured: !!p.featured,
           delivery_fee_mode: p.delivery_fee_mode || 'default',
+          advance_payment: !!p.advance_payment,
           delivery_fee: p.delivery_fee !== null && p.delivery_fee !== undefined ? String(p.delivery_fee) : '',
           delivery_days_min: p.delivery_days_min !== null && p.delivery_days_min !== undefined ? String(p.delivery_days_min) : '',
           delivery_days_max: p.delivery_days_max !== null && p.delivery_days_max !== undefined ? String(p.delivery_days_max) : '',
@@ -703,6 +706,7 @@ export default function ProductForm() {
       status: values.status,
       featured: values.featured,
       images: images.map((u) => u.trim()).filter(Boolean),
+      advance_payment: !!values.advance_payment,
       delivery_fee_mode: values.delivery_fee_mode || 'default',
       delivery_fee:
         values.delivery_fee_mode === 'custom' && values.delivery_fee !== ''
@@ -1171,6 +1175,18 @@ export default function ProductForm() {
                   />
                 </Field>
               </div>
+
+              <SectionTitle
+                icon={Landmark}
+                title="Advance payment"
+                subtitle="Buyer pays before delivery — the payment form (amount, bank details, screenshot proof) appears right after the order is placed and on the tracking page. Works for COD and bank transfer."
+              />
+              <Toggle
+                checked={values.advance_payment}
+                onChange={(v) => set('advance_payment', v)}
+                label="Require advance payment for this product"
+                description="Orders containing this product show the payment-evidence form after checkout — guests included, no login needed."
+              />
 
               <SectionTitle
                 icon={ShieldCheck}
