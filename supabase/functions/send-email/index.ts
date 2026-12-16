@@ -5,6 +5,10 @@
 // secret. Only admins and super admins may call it; every send is written to
 // public.email_log so the console keeps a full record of what was sent.
 //
+// CORS: the console calls this from the browser, so OPTIONS preflight and
+// Access-Control-* headers are handled here — without them every request
+// fails client-side with "Failed to fetch".
+//
 // Required secrets (Supabase → Project Settings → Edge Functions → Secrets):
 //   RESEND_API_KEY   re_...            (the key you already created in Resend)
 // Optional secrets (sensible defaults shown):
@@ -30,10 +34,16 @@ const REPLY_TO = Deno.env.get('EMAIL_REPLY_TO') || 'mtaurastore@gmail.com'
 const STORE_EMAIL = Deno.env.get('STORE_EMAIL') || REPLY_TO
 const COPY_TO_STORE = (Deno.env.get('EMAIL_COPY_TO_STORE') || 'true') !== 'false'
 
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+}
+
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), {
     status,
-    headers: { 'Content-Type': 'application/json', 'Connection': 'keep-alive' },
+    headers: { 'Content-Type': 'application/json', 'Connection': 'keep-alive', ...corsHeaders },
   })
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -102,6 +112,9 @@ function textToHtml(text: string, subject: string) {
 }
 
 Deno.serve(async (req) => {
+  // ── CORS preflight — must be answered before any real request ─────────────
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders })
+
   // ── Method & config guards ────────────────────────────────────────────────
   if (req.method !== 'POST') return json(405, { ok: false, error: 'Method not allowed' })
   if (!RESEND_API_KEY) {

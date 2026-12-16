@@ -179,6 +179,27 @@ export const emailService = {
     )
   },
 
+  /**
+   * The request never got an answer at all — the function is not deployed,
+   * or the whole Supabase project is paused. Give the exact next steps.
+   */
+  unreachableMessage() {
+    return (
+      'Could not reach the send-email function. 1) Deploy it: "supabase functions deploy send-email ' +
+      '--project-ref vuucftbkkrcufkqhipfs" (code: supabase/functions/send-email) — an old deployment ' +
+      'without CORS support also gives this error, so redeploy to pick up the fix. ' +
+      '2) If the whole site also fails, the Supabase project is paused — restore it from the dashboard.'
+    )
+  },
+
+  isNetworkError(e) {
+    const msg = e?.message || String(e || '')
+    return (
+      msg.includes('Failed to fetch') || msg.includes('NetworkError') ||
+      msg.includes('Load failed') || msg.includes('fetch failed')
+    )
+  },
+
   /** Combine the raw error with the fix hint returned by the function. */
   combineError(payload, fallback) {
     const parts = [payload?.error, payload?.hint].filter(Boolean)
@@ -194,6 +215,7 @@ export const emailService = {
       }
       return { data: payload }
     } catch (e) {
+      if (this.isNetworkError(e)) return { error: this.unreachableMessage() }
       return { error: getErrorMessage(e) }
     }
   },
@@ -212,6 +234,7 @@ export const emailService = {
       }
       return { data: payload.check }
     } catch (e) {
+      if (this.isNetworkError(e)) return { error: this.unreachableMessage() }
       return { error: getErrorMessage(e) }
     }
   },
