@@ -344,14 +344,9 @@ export default function App() {
                   />
                   <Route path="/admin/profile" element={<AdminProfile />} />
                   <Route path="/admin/settings" element={<AdminSettings />} />
-                  <Route
-                    path="/admin/email"
-                    element={
-                      <ProtectedRoute permission="email.manage">
-                        <AdminEmailCenter />
-                      </ProtectedRoute>
-                    }
-                  />
+                  {/* Email Center — available to every admin and the super
+                      admin, no extra page grant needed. */}
+                  <Route path="/admin/email" element={<AdminEmailCenter />} />
                 </Route>
 
                 {/* ── Super Admin console ───────────────────────────── */}

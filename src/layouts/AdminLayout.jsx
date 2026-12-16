@@ -36,8 +36,11 @@ const NAV = [
     items: [
       { to: '/admin/customers', label: 'Customers', icon: 'users', permission: 'customers.view' },
       { to: '/admin/support', label: 'Support', icon: 'message', permission: 'support.handle' },
-      { to: '/admin/email', label: 'Email Center', icon: 'mail', permission: 'email.manage' },
     ],
+  },
+  {
+    title: 'Marketing',
+    items: [{ to: '/admin/email', label: 'Email Center', icon: 'mail' }],
   },
   {
     title: 'Insights',
