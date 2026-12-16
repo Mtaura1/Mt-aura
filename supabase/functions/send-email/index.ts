@@ -38,6 +38,40 @@ const json = (status: number, body: unknown) =>
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
+/**
+ * Friendly next-step hints for the most common Resend failures. Returned to
+ * the console alongside the raw error so admins can self-diagnose.
+ */
+function hintForStatus(status: number, message: string): string | null {
+  const m = (message || '').toLowerCase()
+  if (status === 401) {
+    return (
+      'Resend rejected the API key (401 invalid/revoked). Create a fresh "Sending access" key at resend.com → API Keys ' +
+      '(same team as the mtaura.store domain), update the RESEND_API_KEY secret in Supabase → Edge Functions → Secrets, and try again.'
+    )
+  }
+  if (m.includes('testing emails to your own email address') || m.includes('resend.dev')) {
+    return (
+      'This is Resend TEST MODE: the sending domain is not verified yet, so Resend only delivers to the email that owns the ' +
+      'Resend account (Gmail recipients are rejected). Fix: resend.com → Domains → mtaura.store must show "Verified". ' +
+      'The DNS records are already live — click Verify / refresh; it usually flips within minutes. No Gmail needs to be attached to Resend.'
+    )
+  }
+  if (status === 403 || m.includes('domain not found')) {
+    return (
+      'Resend could not find/allow the sending domain. Open resend.com → Domains, make sure mtaura.store is added there and ' +
+      'shows "Verified", and that the API key belongs to the same team.'
+    )
+  }
+  if (status === 422) {
+    return 'Resend rejected the payload (validation_error). Check the From address, recipient and subject formatting.'
+  }
+  if (status === 429) {
+    return 'Resend rate limit reached — wait a minute and try again.'
+  }
+  return null
+}
+
 /** Plain text → simple responsive HTML email body. */
 function textToHtml(text: string, subject: string) {
   const escape = (s: string) =>
@@ -114,6 +148,41 @@ Deno.serve(async (req) => {
   const templateTitle = payload.templateTitle ? String(payload.templateTitle) : null
   const html = payload.html ? String(payload.html) : textToHtml(text, subject)
 
+  // ── Setup check: report config + domain verification status ─────────────
+  // Called by the "Check Resend setup" button in the Email Center so admins
+  // can see exactly why sending fails without reading function logs.
+  if (payload.check === true) {
+    const domainsRes = await fetch('https://api.resend.com/domains', {
+      headers: { Authorization: `Bearer ${RESEND_API_KEY}` },
+    })
+    const domainsData = await domainsRes.json().catch(() => ({}))
+    if (!domainsRes.ok) {
+      const message = domainsData?.message || domainsData?.error?.message || `Resend responded ${domainsRes.status}`
+      return json(domainsRes.status === 401 ? 401 : 502, {
+        ok: false,
+        error: message,
+        hint: hintForStatus(domainsRes.status, message),
+      })
+    }
+    const domains: Array<Record<string, unknown>> = Array.isArray(domainsData?.data) ? domainsData.data : []
+    const fromMatch = FROM_EMAIL.match(/<([^>]+)>/)
+    const fromAddress = (fromMatch ? fromMatch[1] : FROM_EMAIL).trim()
+    const domainName = fromAddress.split('@')[1] || ''
+    const fromDomain = domains.find((d) => String(d.name || '').toLowerCase() === domainName.toLowerCase())
+    return json(200, {
+      ok: true,
+      check: {
+        from: FROM_EMAIL,
+        fromDomain: domainName,
+        fromDomainAdded: Boolean(fromDomain),
+        fromDomainStatus: fromDomain ? String(fromDomain.status) : null,
+        replyTo: REPLY_TO,
+        bccStore: COPY_TO_STORE && STORE_EMAIL ? STORE_EMAIL : null,
+        domains: domains.map((d) => ({ name: d.name, status: d.status })),
+      },
+    })
+  }
+
   if (!EMAIL_RE.test(to)) return json(400, { ok: false, error: 'A valid recipient email is required' })
   if (!subject) return json(400, { ok: false, error: 'Subject is required' })
   if (!text && !payload.html) return json(400, { ok: false, error: 'Email body is required' })
@@ -131,6 +200,7 @@ Deno.serve(async (req) => {
 
   let status = 'sent'
   let errorMessage: string | null = null
+  let hint: string | null = null
   let resendId: string | null = null
 
   try {
@@ -146,6 +216,7 @@ Deno.serve(async (req) => {
     if (!res.ok) {
       status = 'failed'
       errorMessage = data?.message || data?.error?.message || `Resend responded ${res.status}`
+      hint = hintForStatus(res.status, errorMessage)
     } else {
       resendId = data?.id || null
     }
@@ -163,11 +234,15 @@ Deno.serve(async (req) => {
     template_key: templateKey,
     template_title: templateTitle,
     status,
-    error: errorMessage || (resendId ? `resend_id:${resendId}` : null),
+    error: status === 'failed'
+      ? [errorMessage, hint].filter(Boolean).join(' — ')
+      : resendId
+        ? `resend_id:${resendId}`
+        : null,
     sent_by: profile.id,
     sender_email: profile.email || null,
   })
 
-  if (status === 'failed') return json(502, { ok: false, error: errorMessage })
+  if (status === 'failed') return json(502, { ok: false, error: errorMessage, hint })
   return json(200, { ok: true, id: resendId, status })
 })

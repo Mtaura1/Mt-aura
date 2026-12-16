@@ -144,20 +144,73 @@ export const emailService = {
   },
 
   // ── Sending ───────────────────────────────────────────────────────────────
+  // Low-level POST to the send-email edge function. Raw fetch (instead of
+  // supabase.functions.invoke) so the detailed error body — including the
+  // Resend failure reason and the fix hint — reaches the console UI.
+  async callFunction(body) {
+    const { data: sessionData } = await supabase.auth.getSession()
+    const token = sessionData?.session?.access_token || ''
+    const base = (import.meta.env.VITE_SUPABASE_URL || '')
+      .trim()
+      .replace(/^["']|["']$/g, '')
+      .replace(/\/$/, '')
+    const url = `${base}/functions/v1/send-email`
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify(body),
+    })
+    let payload = null
+    try {
+      payload = await res.json()
+    } catch {
+      payload = null
+    }
+    return { res, payload }
+  },
+
+  notDeployedMessage() {
+    return (
+      'The send-email function is not deployed yet. In Supabase → Edge Functions create/deploy "send-email" ' +
+      '(code: supabase/functions/send-email/index.ts) and add the RESEND_API_KEY secret, then try again.'
+    )
+  },
+
+  /** Combine the raw error with the fix hint returned by the function. */
+  combineError(payload, fallback) {
+    const parts = [payload?.error, payload?.hint].filter(Boolean)
+    return parts.join(' — ') || fallback
+  },
+
   async sendEmail({ to, toName, subject, text, templateKey, templateTitle }) {
     try {
-      const { data, error } = await supabase.functions.invoke('send-email', {
-        body: { to, toName, subject, text, templateKey, templateTitle },
-      })
-      if (error) {
-        const message =
-          error.message?.includes('Function not found') || error.message?.includes('404')
-            ? 'The send-email function is not deployed yet. Run "supabase functions deploy send-email" (see supabase/functions/send-email/index.ts) and add the RESEND_API_KEY secret.'
-            : getErrorMessage(error)
-        return { error: message }
+      const { res, payload } = await this.callFunction({ to, toName, subject, text, templateKey, templateTitle })
+      if (res.status === 404) return { error: this.notDeployedMessage() }
+      if (!res.ok || payload?.ok === false) {
+        return { error: this.combineError(payload, `Sending failed (HTTP ${res.status}). Check Supabase → Edge Functions → Logs for details.`) }
       }
-      if (data?.ok === false) return { error: data.error || 'Sending failed' }
-      return { data }
+      return { data: payload }
+    } catch (e) {
+      return { error: getErrorMessage(e) }
+    }
+  },
+
+  /**
+   * Setup check — asks the edge function for the Resend config and the
+   * verification status of every domain in the Resend account. Powers the
+   * "Check Resend setup" button: it pinpoints exactly why sending fails.
+   */
+  async checkSetup() {
+    try {
+      const { res, payload } = await this.callFunction({ check: true })
+      if (res.status === 404) return { error: this.notDeployedMessage() }
+      if (!res.ok || payload?.ok === false) {
+        return { error: this.combineError(payload, `Setup check failed (HTTP ${res.status}).`) }
+      }
+      return { data: payload.check }
     } catch (e) {
       return { error: getErrorMessage(e) }
     }

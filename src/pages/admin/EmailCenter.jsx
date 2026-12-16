@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Send, Search, FileText, PenLine, CheckCircle2, XCircle, RefreshCw,
-  Wand2, Inbox, ChevronDown,
+  Wand2, Inbox, ChevronDown, ShieldCheck,
 } from 'lucide-react'
 import { Button, Card, PageHeader, Input, Field, Textarea, Select, Modal, ConfirmDialog, Tabs, EmptyState, Skeleton, Badge } from '../../components/ui'
 import { emailService } from '../../services/emailService'
@@ -48,6 +48,11 @@ export default function EmailCenter() {
   const bodyRef = useRef(null)
   const subjectRef = useRef(null)
   const lastFocusRef = useRef('body')
+
+  // ── Resend setup check state ─────────────────────────────────────────────
+  const [checkRunning, setCheckRunning] = useState(false)
+  const [checkResult, setCheckResult] = useState(null)
+  const [checkError, setCheckError] = useState('')
 
   // ── Sent log state ─────────────────────────────────────────────────────────
   const [logs, setLogs] = useState([])
@@ -194,6 +199,21 @@ export default function EmailCenter() {
     setResolved(null)
     setLookup('')
     setTab('sent')
+  }
+
+  /** Ask the edge function for the Resend config + domain verification status. */
+  const runSetupCheck = async () => {
+    setCheckRunning(true)
+    setCheckError('')
+    const { data, error } = await emailService.checkSetup()
+    setCheckRunning(false)
+    if (error) {
+      setCheckResult(null)
+      setCheckError(error)
+      return
+    }
+    setCheckResult(data)
+    setCheckError('')
   }
 
   // ── Template edit ──────────────────────────────────────────────────────────
@@ -469,8 +489,11 @@ export default function EmailCenter() {
                 <Button onClick={handleSend} disabled={sending} className="!bg-customer hover:!bg-customer-darker">
                   <Send className="h-4 w-4" /> Send email
                 </Button>
+                <Button variant="outline" onClick={runSetupCheck} loading={checkRunning} title="Show the Resend configuration and whether mtaura.store is verified">
+                  <ShieldCheck className="h-4 w-4" /> Check Resend setup
+                </Button>
                 <Button
-                  variant="outline"
+                  variant="ghost"
                   onClick={() => {
                     setCompose(COMPOSE_EMPTY)
                     setResolved(null)
@@ -484,6 +507,70 @@ export default function EmailCenter() {
                   <span className="font-semibold text-ink-600">mtaurastore@gmail.com</span>
                 </p>
               </div>
+
+              {/* Resend setup diagnostics */}
+              {(checkError || checkResult) && (
+                <div
+                  className={`rounded-xl border p-4 text-xs leading-relaxed ${
+                    checkError ? 'border-red-200 bg-red-50 text-red-700' : 'border-emerald-200 bg-emerald-50/60 text-ink-700'
+                  }`}
+                >
+                  {checkError ? (
+                    <p className="font-semibold">
+                      <XCircle className="mr-1 inline h-3.5 w-3.5" />
+                      Setup check failed — {checkError}
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap gap-x-4 gap-y-1 font-semibold text-ink-700">
+                        <span>From: {checkResult.from}</span>
+                        <span>Replies to: {checkResult.replyTo}</span>
+                        <span>BCC copy to store: {checkResult.bccStore || 'off'}</span>
+                      </div>
+                      {checkResult.domains?.length ? (
+                        <div className="flex flex-wrap gap-2">
+                          {checkResult.domains.map((d) => (
+                            <span
+                              key={d.name}
+                              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-bold ${
+                                d.status === 'verified'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : d.status === 'failed'
+                                    ? 'bg-red-100 text-red-700'
+                                    : 'bg-amber-100 text-amber-800'
+                              }`}
+                            >
+                              {d.status === 'verified' ? (
+                                <CheckCircle2 className="h-3 w-3" />
+                              ) : (
+                                <XCircle className="h-3 w-3" />
+                              )}
+                              {d.name}: {String(d.status).replace('_', ' ')}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="font-bold text-amber-700">
+                          No domains in this Resend account yet — add mtaura.store at resend.com → Domains.
+                        </p>
+                      )}
+                      {checkResult.fromDomainAdded && checkResult.fromDomainStatus === 'verified' ? (
+                        <p className="font-bold text-emerald-700">
+                          <CheckCircle2 className="mr-1 inline h-3.5 w-3.5" />
+                          Sending domain verified — emails can go to any recipient. If a send still fails, read the reason in the Sent tab.
+                        </p>
+                      ) : (
+                        <p className="font-bold text-amber-800">
+                          <XCircle className="mr-1 inline h-3.5 w-3.5" />
+                          {checkResult.fromDomainAdded
+                            ? `mtaura.store is "${String(checkResult.fromDomainStatus).replace('_', ' ')}" in Resend — until it shows Verified, Resend only delivers to YOUR OWN Resend account email (test mode) and Gmail recipients are rejected. Open resend.com → Domains → mtaura.store → Verify. The DNS records are already live, so this usually flips within minutes. No Gmail needs to be attached to Resend — Gmail is only the reply/BCC inbox.`
+                            : `mtaura.store is not added to this Resend account. Open resend.com → Domains → Add Domain → mtaura.store, add the DNS records it shows, then verify. Gmail never needs to be attached — only the sending domain.`}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
             </Card>
           </div>
 
@@ -580,9 +667,16 @@ export default function EmailCenter() {
                               <CheckCircle2 className="h-3 w-3" /> Sent
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-xs font-bold text-red-600" title={log.error || ''}>
-                              <XCircle className="h-3 w-3" /> Failed
-                            </span>
+                            <div className="max-w-[260px]">
+                              <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-xs font-bold text-red-600">
+                                <XCircle className="h-3 w-3" /> Failed
+                              </span>
+                              {log.error && (
+                                <p className="mt-1 text-[11px] leading-snug text-red-500" title={log.error}>
+                                  {log.error}
+                                </p>
+                              )}
+                            </div>
                           )}
                         </td>
                         <td className="px-5 py-3 text-xs text-ink-500">{log.sender?.full_name || log.sender_email || '—'}</td>
