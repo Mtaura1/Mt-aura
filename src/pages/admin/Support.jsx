@@ -831,7 +831,7 @@ export default function Support() {
               </div>
               <div className="flex items-center gap-1">
                 <Link
-                  to={`/admin/orders/${orderCtx.id}`}
+                  to={profile?.role === 'super_admin' ? '/super-admin/orders' : `/admin/orders/${orderCtx.id}`}
                   className="rounded-lg p-1.5 text-ink-400 transition hover:bg-white hover:text-admin"
                   title="Open full order page"
                 >
@@ -1091,6 +1091,13 @@ export default function Support() {
                           )}
                         />
                         <span className="text-[11px] font-bold text-ink-800">{formatPrice(r.amount)}</span>
+                        {r.note ? (
+                          <span className="min-w-0 flex-1 truncate text-[10px] italic text-ink-400" title={r.note}>
+                            {r.note}
+                          </span>
+                        ) : (
+                          <span className="flex-1" />
+                        )}
                         <span className="ml-auto">
                           {r.status === 'completed' ? (
                             <Badge color="green" className="!text-[9px]">Completed</Badge>

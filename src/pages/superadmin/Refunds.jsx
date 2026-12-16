@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { CheckCircle2, CircleDollarSign, Clock3, Info, XCircle } from 'lucide-react'
+import { CheckCircle2, CircleDollarSign, Clock3, Info, StickyNote, XCircle } from 'lucide-react'
 import {
   Button,
   Card,
@@ -162,6 +162,12 @@ export default function Refunds() {
         <div>
           <p className="font-bold text-ink-900">{row.order?.order_number || '—'}</p>
           <p className="mt-0.5 text-xs text-ink-400">Order total {formatPrice(row.order?.total)}</p>
+          {row.note ? (
+            <p className="mt-1.5 flex items-start gap-1 text-xs italic text-ink-500" title={row.note}>
+              <StickyNote className="mt-0.5 h-3 w-3 shrink-0 text-amber-500" />
+              <span className="line-clamp-2">{row.note}</span>
+            </p>
+          ) : null}
         </div>
       ),
     },
@@ -306,7 +312,7 @@ export default function Refunds() {
           action
             ? `Approve the refund of ${formatPrice(action.refund.amount)} for order ${
                 action.refund.order?.order_number || '—'
-              }? The linked payment will be marked as refunded, the return request completed and the customer notified. This cannot be undone.`
+              }?${action.refund.note ? ` Note: ${action.refund.note}` : ''} The linked payment will be marked as refunded, the return request completed and the customer notified. This cannot be undone.`
             : ''
         }
       />

@@ -24,6 +24,7 @@ const NAV = [
     title: 'People & Access',
     items: [
       { to: '/super-admin/users', label: 'All Users', icon: 'users' },
+      { to: '/super-admin/support', label: 'Support Chat', icon: 'message' },
       { to: '/super-admin/admins', label: 'Administrators', icon: 'userCog' },
       { to: '/super-admin/roles', label: 'Roles', icon: 'shield' },
       { to: '/super-admin/permissions', label: 'Permissions', icon: 'key' },

@@ -388,6 +388,7 @@ export default function App() {
                   <Route path="/super-admin/audit-logs" element={<SuperAuditLogs />} />
                   <Route path="/super-admin/settings" element={<SuperSettings />} />
                   <Route path="/super-admin/email" element={<AdminEmailCenter />} />
+                  <Route path="/super-admin/support" element={<AdminSupport />} />
                 </Route>
 
                 {/* ── 404 ───────────────────────────────────────────── */}
