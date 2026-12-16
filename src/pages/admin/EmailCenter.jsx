@@ -6,6 +6,7 @@ import {
 import { Button, Card, PageHeader, Input, Field, Textarea, Select, Modal, ConfirmDialog, Tabs, EmptyState, Skeleton, Badge } from '../../components/ui'
 import { emailService } from '../../services/emailService'
 import { EMAIL_VARIABLES, fillEmailVars } from '../../components/support/emailVars'
+import { useSiteSettings } from '../../hooks/useSiteSettings'
 import { useToast } from '../../context/ToastContext'
 import { formatDateTime } from '../../utils/format'
 
@@ -25,7 +26,12 @@ const COMPOSE_EMPTY = { to: '', toName: '', subject: '', body: '', templateKey: 
 
 export default function EmailCenter() {
   const toast = useToast()
+  const siteSettings = useSiteSettings()
   const [tab, setTab] = useState('templates')
+
+  // The store inbox every email is BCC-copied to and replies go to — taken
+  // from Settings → Support email so the owner can change it without a redeploy.
+  const storeInbox = siteSettings?.support_email || 'mtaurastore@gmail.com'
 
   // ── Templates state ────────────────────────────────────────────────────────
   const [templates, setTemplates] = useState([])
@@ -504,7 +510,7 @@ export default function EmailCenter() {
                 </Button>
                 <p className="ml-auto text-xs text-ink-400">
                   Sent from <span className="font-semibold text-ink-600">MT Aura &lt;noreply@mtaura.store&gt;</span> · replies go to{' '}
-                  <span className="font-semibold text-ink-600">mtaurastore@gmail.com</span>
+                  <span className="font-semibold text-ink-600" title="Change it in Settings → Support email">{storeInbox}</span>
                 </p>
               </div>
 
@@ -701,7 +707,8 @@ export default function EmailCenter() {
           <>
             This email goes to <span className="font-bold text-ink-900">{compose.to}</span> from{' '}
             <span className="font-bold text-ink-900">MT Aura &lt;noreply@mtaura.store&gt;</span>. A copy is BCC’d to
-            mtaurastore@gmail.com so you also receive the full details, and the send is recorded in the Sent tab.
+            <span className="font-bold text-ink-900"> {storeInbox}</span> so you also receive the full details, and the send
+            is recorded in the Sent tab.
           </>
         }
         confirmText="Send email"

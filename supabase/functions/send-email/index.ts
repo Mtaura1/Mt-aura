@@ -13,10 +13,16 @@
 //   RESEND_API_KEY   re_...            (the key you already created in Resend)
 // Optional secrets (sensible defaults shown):
 //   EMAIL_FROM          "MT Aura <noreply@mtaura.store>"
-//   EMAIL_REPLY_TO      "mtaurastore@gmail.com"
+//   EMAIL_REPLY_TO      ""
 //   EMAIL_COPY_TO_STORE "true"  — BCC the store on every email so you also
 //                                 receive the full details in your inbox
-//   STORE_EMAIL         "mtaurastore@gmail.com"
+//   STORE_EMAIL         ""
+//
+// The store inbox (reply-to + BCC copy) is resolved in this order:
+//   1. EMAIL_REPLY_TO / STORE_EMAIL secrets (when explicitly set)
+//   2. platform_settings.support_email — change it in Super Admin → Settings,
+//      no redeploy needed
+//   3. fallback "mtaurastore@gmail.com"
 //
 // Deploy:
 //   supabase functions deploy send-email --project-ref vuucftbkkrcufkqhipfs
@@ -30,8 +36,9 @@ const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
 
 const RESEND_API_KEY = Deno.env.get('RESEND_API_KEY') || ''
 const FROM_EMAIL = Deno.env.get('EMAIL_FROM') || 'MT Aura <noreply@mtaura.store>'
-const REPLY_TO = Deno.env.get('EMAIL_REPLY_TO') || 'mtaurastore@gmail.com'
-const STORE_EMAIL = Deno.env.get('STORE_EMAIL') || REPLY_TO
+const EMAIL_REPLY_TO_ENV = Deno.env.get('EMAIL_REPLY_TO') || ''
+const STORE_EMAIL_ENV = Deno.env.get('STORE_EMAIL') || ''
+const DEFAULT_STORE_EMAIL = 'mtaurastore@gmail.com'
 const COPY_TO_STORE = (Deno.env.get('EMAIL_COPY_TO_STORE') || 'true') !== 'false'
 
 const corsHeaders = {
@@ -83,7 +90,7 @@ function hintForStatus(status: number, message: string): string | null {
 }
 
 /** Plain text → simple responsive HTML email body. */
-function textToHtml(text: string, subject: string) {
+function textToHtml(text: string, subject: string, replyTo: string) {
   const escape = (s: string) =>
     s
       .replace(/&/g, '&amp;')
@@ -103,7 +110,7 @@ function textToHtml(text: string, subject: string) {
         <div style="height:3px;width:48px;background:#f97316;border-radius:2px;margin:12px 0 20px 0;"></div>
         ${paragraphs}
         <p style="margin:24px 0 0 0;font-size:12px;color:#8a8f9c;border-top:1px solid #eee;padding-top:14px;">
-          MT Aura · Lahore, Punjab, Pakistan · <a href="mailto:${REPLY_TO}" style="color:#f97316;text-decoration:none;">${REPLY_TO}</a>
+          MT Aura · Lahore, Punjab, Pakistan · <a href="mailto:${replyTo}" style="color:#f97316;text-decoration:none;">${replyTo}</a>
         </p>
       </div>
     </div>
@@ -145,6 +152,21 @@ Deno.serve(async (req) => {
     return json(403, { ok: false, error: 'Only admins and super admins can send email' })
   }
 
+  // ── Resolve the store inbox (reply-to + BCC copy) ─────────────────────────
+  // Priority: explicit secrets → Super Admin → Settings support_email → default.
+  const { data: supportSetting } = await serviceClient
+    .from('platform_settings')
+    .select('value')
+    .eq('key', 'support_email')
+    .maybeSingle()
+  const rawSetting = supportSetting?.value
+  const settingEmail = String(
+    (rawSetting && typeof rawSetting === 'object' ? rawSetting.value : rawSetting) || ''
+  ).trim()
+  const settingEmailSafe = EMAIL_RE.test(settingEmail) ? settingEmail : ''
+  const replyTo = EMAIL_REPLY_TO_ENV || settingEmailSafe || DEFAULT_STORE_EMAIL
+  const storeBcc = STORE_EMAIL_ENV || settingEmailSafe || replyTo
+
   // ── Payload ───────────────────────────────────────────────────────────────
   let payload: Record<string, unknown>
   try {
@@ -159,7 +181,7 @@ Deno.serve(async (req) => {
   const text = String(payload.text || payload.body || '').trim()
   const templateKey = payload.templateKey ? String(payload.templateKey) : null
   const templateTitle = payload.templateTitle ? String(payload.templateTitle) : null
-  const html = payload.html ? String(payload.html) : textToHtml(text, subject)
+  const html = payload.html ? String(payload.html) : textToHtml(text, subject, replyTo)
 
   // ── Setup check: report config + domain verification status ─────────────
   // Called by the "Check Resend setup" button in the Email Center so admins
@@ -189,8 +211,8 @@ Deno.serve(async (req) => {
         fromDomain: domainName,
         fromDomainAdded: Boolean(fromDomain),
         fromDomainStatus: fromDomain ? String(fromDomain.status) : null,
-        replyTo: REPLY_TO,
-        bccStore: COPY_TO_STORE && STORE_EMAIL ? STORE_EMAIL : null,
+        replyTo,
+        bccStore: COPY_TO_STORE && storeBcc ? storeBcc : null,
         domains: domains.map((d) => ({ name: d.name, status: d.status })),
       },
     })
@@ -207,9 +229,9 @@ Deno.serve(async (req) => {
     subject,
     html,
     text,
-    reply_to: REPLY_TO,
+    reply_to: replyTo,
   }
-  if (COPY_TO_STORE && STORE_EMAIL) emailPayload.bcc = [STORE_EMAIL]
+  if (COPY_TO_STORE && storeBcc) emailPayload.bcc = [storeBcc]
 
   let status = 'sent'
   let errorMessage: string | null = null
