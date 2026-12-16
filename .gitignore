@@ -3,5 +3,6 @@ dist
 .zcode-site
 .zcode-site.json
 .env
+.env.secrets
 *.log
 .DS_Store
