@@ -1,0 +1,670 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  Send, Search, FileText, PenLine, CheckCircle2, XCircle, RefreshCw,
+  Wand2, Inbox, ChevronDown,
+} from 'lucide-react'
+import { Button, Card, PageHeader, Input, Field, Textarea, Select, Modal, ConfirmDialog, Tabs, EmptyState, Skeleton, Badge } from '../../components/ui'
+import { emailService } from '../../services/emailService'
+import { EMAIL_VARIABLES, fillEmailVars } from '../../components/support/emailVars'
+import { useToast } from '../../context/ToastContext'
+import { formatDateTime } from '../../utils/format'
+
+/**
+ * Email Center — shared by the Admin and Super Admin consoles.
+ *
+ * Three tabs:
+ *   Templates : 114 seeded prompt templates, searchable by category — click
+ *               "Use" to load one into the composer.
+ *   Compose   : write an email, autofill {token} data from a customer email or
+ *               order number (same engine as the support chat), send through
+ *               the Resend-backed send-email edge function.
+ *   Sent      : every email sent from this console, with status and details.
+ */
+
+const COMPOSE_EMPTY = { to: '', toName: '', subject: '', body: '', templateKey: '', templateTitle: '' }
+
+export default function EmailCenter() {
+  const toast = useToast()
+  const [tab, setTab] = useState('templates')
+
+  // ── Templates state ────────────────────────────────────────────────────────
+  const [templates, setTemplates] = useState([])
+  const [categories, setCategories] = useState([])
+  const [category, setCategory] = useState('')
+  const [search, setSearch] = useState('')
+  const [loadingTemplates, setLoadingTemplates] = useState(true)
+  const [editTarget, setEditTarget] = useState(null)
+  const [editForm, setEditForm] = useState(null)
+  const [savingEdit, setSavingEdit] = useState(false)
+
+  // ── Compose state ──────────────────────────────────────────────────────────
+  const [compose, setCompose] = useState(COMPOSE_EMPTY)
+  const [resolved, setResolved] = useState(null) // { customer, order, vars }
+  const [lookup, setLookup] = useState('')
+  const [resolving, setResolving] = useState(false)
+  const [sending, setSending] = useState(false)
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  const [varPickerOpen, setVarPickerOpen] = useState(false)
+  const bodyRef = useRef(null)
+  const subjectRef = useRef(null)
+  const lastFocusRef = useRef('body')
+
+  // ── Sent log state ─────────────────────────────────────────────────────────
+  const [logs, setLogs] = useState([])
+  const [logStats, setLogStats] = useState({ total: 0, sent: 0, failed: 0 })
+  const [loadingLogs, setLoadingLogs] = useState(false)
+
+  const loadTemplates = async () => {
+    setLoadingTemplates(true)
+    const [{ data }, { data: cats }] = await Promise.all([
+      emailService.listTemplates({ search, category }),
+      emailService.listCategories(),
+    ])
+    setTemplates(data || [])
+    setCategories(cats || [])
+    setLoadingTemplates(false)
+  }
+
+  useEffect(() => {
+    loadTemplates()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search, category])
+
+  const loadLogs = async () => {
+    setLoadingLogs(true)
+    const [{ data }, { data: stats }] = await Promise.all([emailService.listLogs(), emailService.logStats()])
+    setLogs(data || [])
+    setLogStats(stats || { total: 0, sent: 0, failed: 0 })
+    setLoadingLogs(false)
+  }
+
+  useEffect(() => {
+    if (tab === 'sent') loadLogs()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab])
+
+  // ── Compose helpers ────────────────────────────────────────────────────────
+  const useTemplate = (tpl) => {
+    setCompose({
+      ...COMPOSE_EMPTY,
+      subject: tpl.subject,
+      body: tpl.body,
+      templateKey: tpl.key,
+      templateTitle: tpl.title,
+      to: resolved?.recipientEmail || compose.to,
+    })
+    setTab('compose')
+  }
+
+  const insertVariable = (key) => {
+    const token = `{${key}}`
+    const field = lastFocusRef.current === 'subject' ? 'subject' : 'body'
+    const el = field === 'subject' ? subjectRef.current : bodyRef.current
+    if (el) {
+      const start = el.selectionStart ?? compose[field].length
+      const end = el.selectionEnd ?? compose[field].length
+      const next = compose[field].slice(0, start) + token + compose[field].slice(end)
+      setCompose((c) => ({ ...c, [field]: next }))
+      requestAnimationFrame(() => {
+        el.focus()
+        const pos = start + token.length
+        el.setSelectionRange(pos, pos)
+      })
+    } else {
+      setCompose((c) => ({ ...c, [field]: c[field] + token }))
+    }
+    setVarPickerOpen(false)
+  }
+
+  const runAutofill = async () => {
+    const value = lookup.trim()
+    if (!value) {
+      toast.error('Enter an order number or a customer email first')
+      return
+    }
+    setResolving(true)
+    const isEmail = value.includes('@')
+    const { data, error } = await emailService.resolveRecipient(
+      isEmail ? { email: value } : { orderNumber: value }
+    )
+    setResolving(false)
+    if (error) {
+      toast.error(error)
+      return
+    }
+    if (!data) {
+      toast.error('No customer or order matched — check the email or order number')
+      return
+    }
+    setResolved(data)
+    setCompose((c) => ({
+      ...c,
+      to: data.recipientEmail || c.to,
+      toName: data.recipientName || c.toName,
+    }))
+    toast.success(`Autofill ready${data.order ? ` — order ${data.order.order_number} found` : ''}`)
+  }
+
+  const applyAutofill = () => {
+    if (!resolved?.vars) {
+      toast.error('Run autofill first')
+      return
+    }
+    setCompose((c) => ({
+      ...c,
+      subject: fillEmailVars(c.subject, resolved.vars),
+      body: fillEmailVars(c.body, resolved.vars),
+    }))
+    toast.success('Customer and order data filled into the email')
+  }
+
+  const preview = useMemo(
+    () => ({
+      subject: resolved ? fillEmailVars(compose.subject, resolved.vars) : compose.subject,
+      body: resolved ? fillEmailVars(compose.body, resolved.vars) : compose.body,
+    }),
+    [compose, resolved]
+  )
+
+  const handleSend = async () => {
+    if (!compose.to.trim()) return toast.error('Recipient email is required')
+    if (!compose.subject.trim()) return toast.error('Subject is required')
+    if (!compose.body.trim()) return toast.error('Write the email body first')
+    setConfirmOpen(true)
+  }
+
+  const sendNow = async () => {
+    setSending(true)
+    const { error } = await emailService.sendEmail({
+      to: compose.to.trim(),
+      toName: compose.toName.trim(),
+      subject: preview.subject,
+      text: preview.body,
+      templateKey: compose.templateKey,
+      templateTitle: compose.templateTitle,
+    })
+    setSending(false)
+    setConfirmOpen(false)
+    if (error) {
+      toast.error(error)
+      return
+    }
+    toast.success(`Email sent to ${compose.to}`)
+    setCompose(COMPOSE_EMPTY)
+    setResolved(null)
+    setLookup('')
+    setTab('sent')
+  }
+
+  // ── Template edit ──────────────────────────────────────────────────────────
+  const openEdit = (tpl) => {
+    setEditTarget(tpl)
+    setEditForm({ title: tpl.title, category: tpl.category, subject: tpl.subject, body: tpl.body, is_active: tpl.is_active })
+  }
+
+  const saveEdit = async () => {
+    if (!editForm.title.trim() || !editForm.subject.trim() || !editForm.body.trim()) {
+      toast.error('Title, subject and body are required')
+      return
+    }
+    setSavingEdit(true)
+    const { error } = await emailService.saveTemplate(editTarget.id, editForm)
+    setSavingEdit(false)
+    if (error) {
+      toast.error(error)
+      return
+    }
+    toast.success('Template saved')
+    setEditTarget(null)
+    loadTemplates()
+  }
+
+  const varCount = useMemo(() => {
+    const found = new Set()
+    String(compose.body || '').replace(/\{(\w+)\}/g, (_, k) => {
+      found.add(k)
+      return _
+    })
+    String(compose.subject || '').replace(/\{(\w+)\}/g, (_, k) => {
+      found.add(k)
+      return _
+    })
+    return found.size
+  }, [compose])
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Email Center"
+        subtitle="Send emails through Resend — 114 ready-made prompts with customer and order data autofilled."
+      />
+
+      <Tabs
+        tabs={[
+          { key: 'templates', label: 'Prompt templates', count: templates.length },
+          { key: 'compose', label: 'Compose' },
+          { key: 'sent', label: 'Sent', count: logStats.total || undefined },
+        ]}
+        active={tab}
+        onChange={setTab}
+      />
+
+      {/* ══ Templates ════════════════════════════════════════════════════════ */}
+      {tab === 'templates' && (
+        <div className="space-y-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search 114 prompts — order shipped, refund, Eid sale, birthday…"
+                className="pl-9"
+              />
+            </div>
+            <Select value={category} onChange={(e) => setCategory(e.target.value)} className="sm:w-56">
+              <option value="">All categories</option>
+              {categories.map((c) => (
+                <option key={c.name} value={c.name}>
+                  {c.name} ({c.count})
+                </option>
+              ))}
+            </Select>
+          </div>
+
+          {loadingTemplates ? (
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {[...Array(6)].map((_, i) => (
+                <Skeleton key={i} className="h-44 rounded-2xl" />
+              ))}
+            </div>
+          ) : templates.length === 0 ? (
+            <EmptyState
+              icon={Inbox}
+              title="No templates match"
+              description="Try a different search or category."
+              action={
+                <Button variant="outline" onClick={() => { setSearch(''); setCategory('') }}>
+                  Clear filters
+                </Button>
+              }
+            />
+          ) : (
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {templates.map((tpl) => (
+                <Card key={tpl.id} hover className="flex flex-col p-5">
+                  <div className="mb-2 flex items-start justify-between gap-2">
+                    <Badge className="shrink-0">{tpl.category}</Badge>
+                    <button
+                      onClick={() => openEdit(tpl)}
+                      className="rounded-lg p-1.5 text-ink-400 transition-colors hover:bg-ink-100 hover:text-ink-700"
+                      title="Edit template"
+                    >
+                      <PenLine className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  <h3 className="font-bold text-ink-900">{tpl.title}</h3>
+                  <p className="mt-0.5 truncate text-sm text-ink-500">{tpl.subject}</p>
+                  <p className="mt-2 line-clamp-3 flex-1 text-xs leading-relaxed text-ink-400">
+                    {tpl.body.replace(/\{(\w+)\}/g, '— $1 —').slice(0, 160)}…
+                  </p>
+                  {(tpl.variables || []).length > 0 && (
+                    <div className="mt-3 flex flex-wrap gap-1">
+                      {tpl.variables.slice(0, 4).map((v) => (
+                        <span key={v} className="rounded bg-primary-50 px-1.5 py-0.5 font-mono text-[10px] text-primary-700">
+                          {v}
+                        </span>
+                      ))}
+                      {tpl.variables.length > 4 && (
+                        <span className="rounded bg-ink-100 px-1.5 py-0.5 text-[10px] text-ink-500">
+                          +{tpl.variables.length - 4}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  <div className="mt-4 flex gap-2">
+                    <Button size="sm" className="flex-1" onClick={() => useTemplate(tpl)}>
+                      <FileText className="h-4 w-4" /> Use template
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={() => openEdit(tpl)}>
+                      <PenLine className="h-4 w-4" /> Edit
+                    </Button>
+                  </div>
+                </Card>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ══ Compose ══════════════════════════════════════════════════════════ */}
+      {tab === 'compose' && (
+        <div className="grid gap-6 xl:grid-cols-[1fr_380px]">
+          <div className="space-y-4">
+            {/* Autofill bar */}
+            <Card className="p-4">
+              <p className="mb-2 flex items-center gap-2 text-sm font-bold text-ink-900">
+                <Wand2 className="h-4 w-4 text-primary-600" /> Autofill customer & order data
+              </p>
+              <p className="mb-3 text-xs text-ink-500">
+                Paste a customer email or an order number — we fetch the live details and fill every{' '}
+                <code className="rounded bg-ink-100 px-1">{'{token}'}</code> for you.
+              </p>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <Input
+                  value={lookup}
+                  onChange={(e) => setLookup(e.target.value)}
+                  placeholder="ayesha@gmail.com  or  PO-MT-0001-567-4321"
+                  onKeyDown={(e) => e.key === 'Enter' && runAutofill()}
+                />
+                <Button variant="outline" onClick={runAutofill} loading={resolving} className="shrink-0">
+                  <Wand2 className="h-4 w-4" /> Autofill
+                </Button>
+              </div>
+              {resolved && (
+                <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+                  <span className="font-bold">
+                    <CheckCircle2 className="mr-1 inline h-3.5 w-3.5" />
+                    {resolved.recipientName || resolved.recipientEmail || 'Customer found'}
+                  </span>
+                  {resolved.order && (
+                    <>
+                      <span>Order {resolved.order.order_number}</span>
+                      <span>{resolved.order.status}</span>
+                    </>
+                  )}
+                  <Button size="xs" onClick={applyAutofill} className="ml-auto">
+                    Fill into email
+                  </Button>
+                </div>
+              )}
+            </Card>
+
+            <Card className="space-y-4 p-5">
+              {compose.templateTitle && (
+                <div className="flex items-center justify-between rounded-xl bg-primary-50 px-3 py-2">
+                  <p className="text-xs font-bold text-primary-700">
+                    <FileText className="mr-1.5 inline h-3.5 w-3.5" />
+                    Template: {compose.templateTitle}
+                  </p>
+                  <button
+                    onClick={() => setCompose((c) => ({ ...c, templateKey: '', templateTitle: '' }))}
+                    className="text-xs font-semibold text-ink-500 hover:text-ink-800"
+                  >
+                    Remove
+                  </button>
+                </div>
+              )}
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="To (recipient email)" required>
+                  <Input
+                    type="email"
+                    value={compose.to}
+                    onChange={(e) => setCompose((c) => ({ ...c, to: e.target.value }))}
+                    placeholder="customer@example.com"
+                  />
+                </Field>
+                <Field label="Recipient name (optional)">
+                  <Input
+                    value={compose.toName}
+                    onChange={(e) => setCompose((c) => ({ ...c, toName: e.target.value }))}
+                    placeholder="Ayesha Khan"
+                  />
+                </Field>
+              </div>
+
+              <Field label="Subject" required>
+                <Input
+                  ref={subjectRef}
+                  value={compose.subject}
+                  onChange={(e) => setCompose((c) => ({ ...c, subject: e.target.value }))}
+                  onFocus={() => (lastFocusRef.current = 'subject')}
+                  placeholder="Your order is on its way"
+                />
+              </Field>
+
+              <Field
+                label="Email body"
+                required
+                hint={
+                  varCount > 0
+                    ? `${varCount} autofill token${varCount > 1 ? 's' : ''} in this email — run Autofill above, then "Fill into email".`
+                    : 'Tip: insert {tokens} and autofill them from live order data.'
+                }
+              >
+                <div className="relative">
+                  <Textarea
+                    ref={bodyRef}
+                    rows={14}
+                    value={compose.body}
+                    onChange={(e) => setCompose((c) => ({ ...c, body: e.target.value }))}
+                    onFocus={() => (lastFocusRef.current = 'body')}
+                    placeholder="Hi {customer_name}, …"
+                    className="font-mono text-sm"
+                  />
+                </div>
+                <div className="relative mt-2">
+                  <Button size="xs" variant="outline" onClick={() => setVarPickerOpen((v) => !v)}>
+                    <ChevronDown className="h-3.5 w-3.5" /> Insert variable
+                  </Button>
+                  {varPickerOpen && (
+                    <div className="absolute z-20 mt-1 max-h-64 w-72 overflow-y-auto rounded-xl border border-ink-100 bg-white p-2 shadow-card">
+                      {EMAIL_VARIABLES.map((v) => (
+                        <button
+                          key={v.key}
+                          onClick={() => insertVariable(v.key)}
+                          className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-ink-50"
+                        >
+                          <span className="text-xs font-semibold text-ink-800">{v.label}</span>
+                          <code className="font-mono text-[10px] text-primary-700">{`{${v.key}}`}</code>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </Field>
+
+              <div className="flex flex-wrap items-center gap-2 border-t border-ink-100 pt-4">
+                <Button onClick={handleSend} disabled={sending} className="!bg-customer hover:!bg-customer-darker">
+                  <Send className="h-4 w-4" /> Send email
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setCompose(COMPOSE_EMPTY)
+                    setResolved(null)
+                    setLookup('')
+                  }}
+                >
+                  Clear
+                </Button>
+                <p className="ml-auto text-xs text-ink-400">
+                  Sent from <span className="font-semibold text-ink-600">MT Aura &lt;noreply@mtaura.store&gt;</span> · replies go to{' '}
+                  <span className="font-semibold text-ink-600">mtaurastore@gmail.com</span>
+                </p>
+              </div>
+            </Card>
+          </div>
+
+          {/* Live preview */}
+          <Card className="h-fit p-5 xl:sticky xl:top-4">
+            <p className="mb-3 text-xs font-bold uppercase tracking-wider text-ink-400">Live preview</p>
+            <div className="rounded-xl border border-ink-100 bg-ink-50/60 p-4">
+              <p className="text-xs text-ink-400">Subject</p>
+              <p className="mb-3 font-bold text-ink-900">{preview.subject || '—'}</p>
+              <p className="text-xs text-ink-400">Body</p>
+              <div className="whitespace-pre-wrap text-sm leading-relaxed text-ink-700">
+                {preview.body || 'Start typing or pick a template…'}
+              </div>
+            </div>
+            {resolved?.order && (
+              <div className="mt-4 rounded-xl bg-ink-50 p-3 text-xs text-ink-600">
+                <p className="mb-1 font-bold text-ink-800">Data used for autofill</p>
+                <p>Order: {resolved.order.order_number}</p>
+                <p>Status: {resolved.order.status}</p>
+                {resolved.order.total != null && <p>Total: Rs {Number(resolved.order.total).toLocaleString('en-PK')}</p>}
+                {resolved.order.tracking_number && <p>Tracking: {resolved.order.tracking_number}</p>}
+              </div>
+            )}
+          </Card>
+        </div>
+      )}
+
+      {/* ══ Sent ═════════════════════════════════════════════════════════════ */}
+      {tab === 'sent' && (
+        <div className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Card className="p-4">
+              <p className="text-xs font-semibold text-ink-500">Total sent</p>
+              <p className="mt-1 font-display text-2xl font-extrabold text-ink-900">{logStats.total}</p>
+            </Card>
+            <Card className="p-4">
+              <p className="text-xs font-semibold text-emerald-600">Delivered to Resend</p>
+              <p className="mt-1 font-display text-2xl font-extrabold text-emerald-600">{logStats.sent}</p>
+            </Card>
+            <Card className="p-4">
+              <p className="text-xs font-semibold text-red-500">Failed</p>
+              <p className="mt-1 font-display text-2xl font-extrabold text-red-500">{logStats.failed}</p>
+            </Card>
+          </div>
+
+          <Card>
+            <div className="flex items-center justify-between border-b border-ink-100 px-5 py-4">
+              <h3 className="font-bold text-ink-900">Send history</h3>
+              <Button size="sm" variant="outline" onClick={loadLogs} loading={loadingLogs}>
+                <RefreshCw className="h-4 w-4" /> Refresh
+              </Button>
+            </div>
+            {loadingLogs ? (
+              <div className="space-y-2 p-5">
+                {[...Array(5)].map((_, i) => (
+                  <Skeleton key={i} className="h-12 rounded-xl" />
+                ))}
+              </div>
+            ) : logs.length === 0 ? (
+              <EmptyState
+                icon={Inbox}
+                title="No emails sent yet"
+                description="Emails you send from the Compose tab appear here with full details."
+                action={<Button onClick={() => setTab('compose')}>Compose an email</Button>}
+              />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-ink-100 text-xs uppercase tracking-wide text-ink-400">
+                      <th className="px-5 py-3 font-semibold">Date</th>
+                      <th className="px-5 py-3 font-semibold">Recipient</th>
+                      <th className="px-5 py-3 font-semibold">Subject</th>
+                      <th className="px-5 py-3 font-semibold">Template</th>
+                      <th className="px-5 py-3 font-semibold">Status</th>
+                      <th className="px-5 py-3 font-semibold">Sent by</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {logs.map((log) => (
+                      <tr key={log.id} className="border-b border-ink-50 last:border-0">
+                        <td className="whitespace-nowrap px-5 py-3 text-xs text-ink-500">
+                          {formatDateTime(log.created_at)}
+                        </td>
+                        <td className="px-5 py-3">
+                          <p className="font-semibold text-ink-800">{log.recipient_email}</p>
+                          {log.recipient_name && <p className="text-xs text-ink-400">{log.recipient_name}</p>}
+                        </td>
+                        <td className="max-w-[260px] truncate px-5 py-3 text-ink-600">{log.subject}</td>
+                        <td className="px-5 py-3 text-xs text-ink-500">{log.template_title || '—'}</td>
+                        <td className="px-5 py-3">
+                          {log.status === 'sent' ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-700">
+                              <CheckCircle2 className="h-3 w-3" /> Sent
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-xs font-bold text-red-600" title={log.error || ''}>
+                              <XCircle className="h-3 w-3" /> Failed
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-5 py-3 text-xs text-ink-500">{log.sender?.full_name || log.sender_email || '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
+        </div>
+      )}
+
+      {/* ══ Send confirmation ═════════════════════════════════════════════════ */}
+      <ConfirmDialog
+        open={confirmOpen}
+        onClose={() => setConfirmOpen(false)}
+        onConfirm={sendNow}
+        loading={sending}
+        title="Send this email?"
+        message={
+          <>
+            This email goes to <span className="font-bold text-ink-900">{compose.to}</span> from{' '}
+            <span className="font-bold text-ink-900">MT Aura &lt;noreply@mtaura.store&gt;</span>. A copy is BCC’d to
+            mtaurastore@gmail.com so you also receive the full details, and the send is recorded in the Sent tab.
+          </>
+        }
+        confirmText="Send email"
+        variant="primary"
+      />
+
+      {/* ══ Template edit modal ═══════════════════════════════════════════════ */}
+      <Modal
+        open={Boolean(editTarget)}
+        onClose={() => setEditTarget(null)}
+        title="Edit template"
+        description={editTarget ? `"${editTarget.title}" — changes apply to every admin using this prompt.` : ''}
+        size="lg"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setEditTarget(null)}>
+              Cancel
+            </Button>
+            <Button onClick={saveEdit} loading={savingEdit}>
+              Save template
+            </Button>
+          </>
+        }
+      >
+        {editForm && (
+          <div className="space-y-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Title" required>
+                <Input value={editForm.title} onChange={(e) => setEditForm((f) => ({ ...f, title: e.target.value }))} />
+              </Field>
+              <Field label="Category" required>
+                <Input value={editForm.category} onChange={(e) => setEditForm((f) => ({ ...f, category: e.target.value }))} />
+              </Field>
+            </div>
+            <Field label="Subject" required>
+              <Input value={editForm.subject} onChange={(e) => setEditForm((f) => ({ ...f, subject: e.target.value }))} />
+            </Field>
+            <Field label="Body" required hint="Use {token} variables — they autofill from live order data.">
+              <Textarea
+                rows={12}
+                value={editForm.body}
+                onChange={(e) => setEditForm((f) => ({ ...f, body: e.target.value }))}
+                className="font-mono text-sm"
+              />
+            </Field>
+            <label className="flex items-center gap-2 text-sm text-ink-700">
+              <input
+                type="checkbox"
+                checked={Boolean(editForm.is_active)}
+                onChange={(e) => setEditForm((f) => ({ ...f, is_active: e.target.checked }))}
+                className="h-4 w-4 rounded border-ink-300 text-primary-600 focus:ring-primary-500"
+              />
+              Active (shown in the template library)
+            </label>
+          </div>
+        )}
+      </Modal>
+    </div>
+  )
+}

@@ -58,6 +58,7 @@ import AdminProfile from './pages/admin/Profile'
 import AdminSettings from './pages/admin/Settings'
 import AdminFlashSales from './pages/admin/FlashSales'
 import AdminFeaturedProducts from './pages/admin/FeaturedProducts'
+import AdminEmailCenter from './pages/admin/EmailCenter'
 import AdminReviews from './pages/admin/Reviews'
 import ErrorBoundary from './components/shared/ErrorBoundary'
 
@@ -343,6 +344,14 @@ export default function App() {
                   />
                   <Route path="/admin/profile" element={<AdminProfile />} />
                   <Route path="/admin/settings" element={<AdminSettings />} />
+                  <Route
+                    path="/admin/email"
+                    element={
+                      <ProtectedRoute permission="email.manage">
+                        <AdminEmailCenter />
+                      </ProtectedRoute>
+                    }
+                  />
                 </Route>
 
                 {/* ── Super Admin console ───────────────────────────── */}
@@ -378,6 +387,7 @@ export default function App() {
                   <Route path="/super-admin/reports" element={<SuperReports />} />
                   <Route path="/super-admin/audit-logs" element={<SuperAuditLogs />} />
                   <Route path="/super-admin/settings" element={<SuperSettings />} />
+                  <Route path="/super-admin/email" element={<AdminEmailCenter />} />
                 </Route>
 
                 {/* ── 404 ───────────────────────────────────────────── */}

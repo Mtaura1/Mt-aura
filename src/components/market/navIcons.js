@@ -3,7 +3,7 @@ import {
   Bell, LifeBuoy, Settings, Boxes, ClipboardList, Users, PackageOpen,
   MessageSquareText, BarChart3, FileText, ShieldCheck, KeyRound,
   FolderTree, CreditCard, Undo2, Tag, Image, LineChart, ScrollText, Zap,
-  Wrench, LayoutDashboard, Store, UserCog, Lock,
+  Wrench, LayoutDashboard, Store, UserCog, Lock, Mail,
 } from 'lucide-react'
 
 /** Icon registry referenced by dashboard navigation configs. */
@@ -41,6 +41,7 @@ const icons = {
   store: Store,
   userCog: UserCog,
   lock: Lock,
+  mail: Mail,
 }
 
 export default icons

@@ -1,0 +1,173 @@
+// ============================================================================
+// MT Aura — send-email edge function (Resend)
+// ----------------------------------------------------------------------------
+// Sends an email through the Resend API using the RESEND_API_KEY project
+// secret. Only admins and super admins may call it; every send is written to
+// public.email_log so the console keeps a full record of what was sent.
+//
+// Required secrets (Supabase → Project Settings → Edge Functions → Secrets):
+//   RESEND_API_KEY   re_...            (the key you already created in Resend)
+// Optional secrets (sensible defaults shown):
+//   EMAIL_FROM          "MT Aura <noreply@mtaura.store>"
+//   EMAIL_REPLY_TO      "mtaurastore@gmail.com"
+//   EMAIL_COPY_TO_STORE "true"  — BCC the store on every email so you also
+//                                 receive the full details in your inbox
+//   STORE_EMAIL         "mtaurastore@gmail.com"
+//
+// Deploy:
+//   supabase functions deploy send-email --project-ref vuucftbkkrcufkqhipfs
+// ============================================================================
+
+import { createClient } from 'jsr:@supabase/supabase-js@2'
+
+const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
+const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!
+const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+
+const RESEND_API_KEY = Deno.env.get('RESEND_API_KEY') || ''
+const FROM_EMAIL = Deno.env.get('EMAIL_FROM') || 'MT Aura <noreply@mtaura.store>'
+const REPLY_TO = Deno.env.get('EMAIL_REPLY_TO') || 'mtaurastore@gmail.com'
+const STORE_EMAIL = Deno.env.get('STORE_EMAIL') || REPLY_TO
+const COPY_TO_STORE = (Deno.env.get('EMAIL_COPY_TO_STORE') || 'true') !== 'false'
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json', 'Connection': 'keep-alive' },
+  })
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+/** Plain text → simple responsive HTML email body. */
+function textToHtml(text: string, subject: string) {
+  const escape = (s: string) =>
+    s
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+  const paragraphs = String(text || '')
+    .split(/\n{2,}/)
+    .map((p) => `<p style="margin:0 0 14px 0;white-space:pre-line;">${escape(p)}</p>`)
+    .join('')
+  return `<!DOCTYPE html>
+<html>
+  <body style="margin:0;padding:0;background:#f6f6f7;font-family:Arial,Helvetica,sans-serif;color:#1f2430;">
+    <div style="max-width:560px;margin:0 auto;padding:24px 16px;">
+      <div style="background:#ffffff;border-radius:14px;padding:28px 26px;border:1px solid #e8e8ee;">
+        <p style="margin:0 0 4px 0;font-size:18px;font-weight:bold;color:#111318;">${escape(subject)}</p>
+        <div style="height:3px;width:48px;background:#f97316;border-radius:2px;margin:12px 0 20px 0;"></div>
+        ${paragraphs}
+        <p style="margin:24px 0 0 0;font-size:12px;color:#8a8f9c;border-top:1px solid #eee;padding-top:14px;">
+          MT Aura · Lahore, Punjab, Pakistan · <a href="mailto:${REPLY_TO}" style="color:#f97316;text-decoration:none;">${REPLY_TO}</a>
+        </p>
+      </div>
+    </div>
+  </body>
+</html>`
+}
+
+Deno.serve(async (req) => {
+  // ── Method & config guards ────────────────────────────────────────────────
+  if (req.method !== 'POST') return json(405, { ok: false, error: 'Method not allowed' })
+  if (!RESEND_API_KEY) {
+    return json(500, {
+      ok: false,
+      error: 'RESEND_API_KEY is not configured. Add it in Supabase → Edge Functions → Secrets, then redeploy.',
+    })
+  }
+
+  // ── Auth: the caller must be a signed-in admin or super admin ────────────
+  const authHeader = req.headers.get('Authorization') || ''
+  if (!authHeader.startsWith('Bearer ')) return json(401, { ok: false, error: 'Missing authorization' })
+
+  const userClient = createClient(SUPABASE_URL, ANON_KEY, {
+    global: { headers: { Authorization: authHeader } },
+  })
+  const { data: userData, error: userError } = await userClient.auth.getUser()
+  if (userError || !userData?.user) return json(401, { ok: false, error: 'Invalid or expired session' })
+
+  const serviceClient = createClient(SUPABASE_URL, SERVICE_ROLE_KEY)
+  const { data: profile } = await serviceClient
+    .from('profiles')
+    .select('id, role, full_name, email')
+    .eq('id', userData.user.id)
+    .single()
+
+  if (!profile || !['admin', 'super_admin'].includes(profile.role)) {
+    return json(403, { ok: false, error: 'Only admins and super admins can send email' })
+  }
+
+  // ── Payload ───────────────────────────────────────────────────────────────
+  let payload: Record<string, unknown>
+  try {
+    payload = await req.json()
+  } catch {
+    return json(400, { ok: false, error: 'Invalid JSON body' })
+  }
+
+  const to = String(payload.to || '').trim()
+  const toName = String(payload.toName || '').trim()
+  const subject = String(payload.subject || '').trim()
+  const text = String(payload.text || payload.body || '').trim()
+  const templateKey = payload.templateKey ? String(payload.templateKey) : null
+  const templateTitle = payload.templateTitle ? String(payload.templateTitle) : null
+  const html = payload.html ? String(payload.html) : textToHtml(text, subject)
+
+  if (!EMAIL_RE.test(to)) return json(400, { ok: false, error: 'A valid recipient email is required' })
+  if (!subject) return json(400, { ok: false, error: 'Subject is required' })
+  if (!text && !payload.html) return json(400, { ok: false, error: 'Email body is required' })
+
+  // ── Send through Resend ───────────────────────────────────────────────────
+  const emailPayload: Record<string, unknown> = {
+    from: FROM_EMAIL,
+    to: toName ? [{ email: to, name: toName }] : [to],
+    subject,
+    html,
+    text,
+    reply_to: REPLY_TO,
+  }
+  if (COPY_TO_STORE && STORE_EMAIL) emailPayload.bcc = [STORE_EMAIL]
+
+  let status = 'sent'
+  let errorMessage: string | null = null
+  let resendId: string | null = null
+
+  try {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${RESEND_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(emailPayload),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      status = 'failed'
+      errorMessage = data?.message || data?.error?.message || `Resend responded ${res.status}`
+    } else {
+      resendId = data?.id || null
+    }
+  } catch (err) {
+    status = 'failed'
+    errorMessage = `Network error calling Resend: ${err instanceof Error ? err.message : String(err)}`
+  }
+
+  // ── Log the attempt (service role bypasses RLS) ───────────────────────────
+  await serviceClient.from('email_log').insert({
+    recipient_email: to,
+    recipient_name: toName || null,
+    subject,
+    body: text,
+    template_key: templateKey,
+    template_title: templateTitle,
+    status,
+    error: errorMessage || (resendId ? `resend_id:${resendId}` : null),
+    sent_by: profile.id,
+    sender_email: profile.email || null,
+  })
+
+  if (status === 'failed') return json(502, { ok: false, error: errorMessage })
+  return json(200, { ok: true, id: resendId, status })
+})
