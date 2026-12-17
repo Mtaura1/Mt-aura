@@ -19,6 +19,7 @@ import {
   Input,
   PageHeader,
   Skeleton,
+  Textarea,
 } from '../../components/ui'
 import { platformService } from '../../services/platformService'
 import { PLATFORM_SETTING_KEYS } from '../../constants'
@@ -209,17 +210,30 @@ export default function Settings() {
                   key={cfg.key}
                   label={cfg.label}
                   hint={FIELD_NOTES[cfg.key]}
+                  className={cn(cfg.type === 'textarea' && 'sm:col-span-2')}
                 >
-                  <Input
-                    type={cfg.type === 'number' ? 'number' : 'text'}
-                    step={cfg.key === 'tax_rate' || cfg.key === 'shipping_fee' ? '0.01' : '1'}
-                    min={cfg.type === 'number' ? '0' : undefined}
-                    value={values[cfg.key] ?? ''}
-                    onChange={(e) => setField(cfg.key, e.target.value)}
-                    className={cn(
-                      values[cfg.key] !== undefined && values[cfg.key] !== baseline[cfg.key] && 'border-super ring-2 ring-super/15'
-                    )}
-                  />
+                  {cfg.type === 'textarea' ? (
+                    <Textarea
+                      rows={cfg.key.endsWith('_subject') ? 2 : 9}
+                      value={values[cfg.key] ?? ''}
+                      onChange={(e) => setField(cfg.key, e.target.value)}
+                      className={cn(
+                        'font-mono text-xs',
+                        values[cfg.key] !== undefined && values[cfg.key] !== baseline[cfg.key] && 'border-super ring-2 ring-super/15'
+                      )}
+                    />
+                  ) : (
+                    <Input
+                      type={cfg.type === 'number' ? 'number' : 'text'}
+                      step={cfg.key === 'tax_rate' || cfg.key === 'shipping_fee' ? '0.01' : '1'}
+                      min={cfg.type === 'number' ? '0' : undefined}
+                      value={values[cfg.key] ?? ''}
+                      onChange={(e) => setField(cfg.key, e.target.value)}
+                      className={cn(
+                        values[cfg.key] !== undefined && values[cfg.key] !== baseline[cfg.key] && 'border-super ring-2 ring-super/15'
+                      )}
+                    />
+                  )}
                 </Field>
               ))}
             </div>

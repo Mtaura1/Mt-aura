@@ -208,6 +208,12 @@ export const PLATFORM_SETTING_KEYS = [
   { key: 'tax_rate', label: 'Tax rate (%)', type: 'number', default: '5' },
   { key: 'currency', label: 'Currency code', type: 'text', default: 'PKR' },
   { key: 'announcement', label: 'Top announcement bar text', type: 'text', default: 'Free shipping on orders over Rs 5,000 — MT Aura summer event is live!' },
+  // Owner notification email templates — {token} filled server-side.
+  // Edited in Super Admin → Settings; fallbacks live in the send-email function.
+  { key: 'owner_order_email_subject', label: 'Owner email — new order subject', type: 'textarea', default: 'New order {order_number} — {customer_full_name} ({order_total})' },
+  { key: 'owner_order_email_body', label: 'Owner email — new order body', type: 'textarea', default: 'You have a new order on MT Aura.\n\nOrder: {order_number}\nPlaced: {order_date}\nCustomer: {customer_full_name}\nPhone: {customer_phone}\nEmail: {customer_email}\nPayment method: {payment_method}\nOrder total: {order_total}\nDelivery address: {shipping_address}\n\nThe full item list and totals are below. Open Admin → Orders to start processing it.' },
+  { key: 'owner_proof_email_subject', label: 'Owner email — payment proof subject', type: 'textarea', default: 'Payment proof submitted for {order_number} ({proof_amount})' },
+  { key: 'owner_proof_email_body', label: 'Owner email — payment proof body', type: 'textarea', default: '{customer_full_name} submitted a payment proof for order {order_number}.\n\nOrder: {order_number}\nCustomer: {customer_full_name}\nPhone: {proof_phone}\nEmail: {customer_email}\nProof amount: {proof_amount}\nPaid at: {proof_date}\nTransaction ID: {proof_transaction}\nNotes: {proof_notes}\n\nReview it in Admin → Orders → order detail → Payment proofs, then verify or reject it.' },
 ]
 
 /** Address form field options */

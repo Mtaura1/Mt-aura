@@ -5,6 +5,7 @@ import {
 } from 'lucide-react'
 import { Button, Card, PageHeader, Input, Field, Textarea, Select, Modal, ConfirmDialog, Tabs, EmptyState, Skeleton, Badge } from '../../components/ui'
 import { emailService } from '../../services/emailService'
+import RichTextEditor, { sanitizeEmailHtml, htmlToText } from '../../components/shared/RichTextEditor'
 import { EMAIL_VARIABLES, fillEmailVars } from '../../components/support/emailVars'
 import { useSiteSettings } from '../../hooks/useSiteSettings'
 import { useToast } from '../../context/ToastContext'
@@ -155,10 +156,16 @@ export default function EmailCenter() {
 
   // ── Compose helpers ────────────────────────────────────────────────────────
   const useTemplate = (tpl) => {
+    // Template bodies are plain-text prompt scripts — wrap them into clean
+    // paragraphs so they drop into the rich editor with their line breaks.
+    const paragraphs = String(tpl.body || '')
+      .split(/\n{2,}/)
+      .map((p) => `<p>${escapeHtml(p).replace(/\n/g, '<br/>')}</p>`)
+      .join('')
     setCompose({
       ...COMPOSE_EMPTY,
       subject: tpl.subject,
-      body: tpl.body,
+      body: paragraphs,
       templateKey: tpl.key,
       templateTitle: tpl.title,
       to: resolved?.recipientEmail || compose.to,
@@ -168,20 +175,25 @@ export default function EmailCenter() {
 
   const insertVariable = (key) => {
     const token = `{${key}}`
-    const field = lastFocusRef.current === 'subject' ? 'subject' : 'body'
-    const el = field === 'subject' ? subjectRef.current : bodyRef.current
-    if (el) {
-      const start = el.selectionStart ?? compose[field].length
-      const end = el.selectionEnd ?? compose[field].length
-      const next = compose[field].slice(0, start) + token + compose[field].slice(end)
-      setCompose((c) => ({ ...c, [field]: next }))
-      requestAnimationFrame(() => {
-        el.focus()
-        const pos = start + token.length
-        el.setSelectionRange(pos, pos)
-      })
+    if (lastFocusRef.current === 'body') {
+      // Insert at the caret inside the rich editor (falls back to the end).
+      if (bodyRef.current?.insertToken) bodyRef.current.insertToken(token)
+      else setCompose((c) => ({ ...c, body: c.body + token }))
     } else {
-      setCompose((c) => ({ ...c, [field]: c[field] + token }))
+      const el = subjectRef.current
+      if (el) {
+        const start = el.selectionStart ?? compose.subject.length
+        const end = el.selectionEnd ?? compose.subject.length
+        const next = compose.subject.slice(0, start) + token + compose.subject.slice(end)
+        setCompose((c) => ({ ...c, subject: next }))
+        requestAnimationFrame(() => {
+          el.focus()
+          const pos = start + token.length
+          el.setSelectionRange(pos, pos)
+        })
+      } else {
+        setCompose((c) => ({ ...c, subject: c.subject + token }))
+      }
     }
     setVarPickerOpen(false)
   }
@@ -239,7 +251,7 @@ export default function EmailCenter() {
   const handleSend = async () => {
     if (!compose.to.trim()) return toast.error('Recipient email is required')
     if (!compose.subject.trim()) return toast.error('Subject is required')
-    if (!compose.body.trim()) return toast.error('Write the email body first')
+    if (!htmlToText(compose.body)) return toast.error('Write the email body first')
     setConfirmOpen(true)
   }
 
@@ -249,7 +261,8 @@ export default function EmailCenter() {
       to: compose.to.trim(),
       toName: compose.toName.trim(),
       subject: preview.subject,
-      text: preview.body,
+      html: sanitizeEmailHtml(preview.body),
+      text: htmlToText(preview.body),
       templateKey: compose.templateKey,
       templateTitle: compose.templateTitle,
     })
@@ -561,20 +574,16 @@ export default function EmailCenter() {
                 hint={
                   varCount > 0
                     ? `${varCount} autofill token${varCount > 1 ? 's' : ''} in this email — run Autofill above, then "Fill into email".`
-                    : 'Tip: insert {tokens} and autofill them from live order data.'
+                    : 'Format with the toolbar (Ctrl+B/I/U). Formatted text pasted from Gmail or Docs keeps its style.'
                 }
               >
-                <div className="relative">
-                  <Textarea
-                    ref={bodyRef}
-                    rows={14}
-                    value={compose.body}
-                    onChange={(e) => setCompose((c) => ({ ...c, body: e.target.value }))}
-                    onFocus={() => (lastFocusRef.current = 'body')}
-                    placeholder="Hi {customer_name}, …"
-                    className="font-mono text-sm"
-                  />
-                </div>
+                <RichTextEditor
+                  ref={bodyRef}
+                  value={compose.body}
+                  onChange={(html) => setCompose((c) => ({ ...c, body: html }))}
+                  onFocus={() => (lastFocusRef.current = 'body')}
+                  placeholder="Hi {customer_name}, …"
+                />
                 <div className="relative mt-2">
                   <Button size="xs" variant="outline" onClick={() => setVarPickerOpen((v) => !v)}>
                     <ChevronDown className="h-3.5 w-3.5" /> Insert variable
@@ -692,9 +701,14 @@ export default function EmailCenter() {
               <p className="text-xs text-ink-400">Subject</p>
               <p className="mb-3 font-bold text-ink-900">{preview.subject || '—'}</p>
               <p className="text-xs text-ink-400">Body</p>
-              <div className="whitespace-pre-wrap text-sm leading-relaxed text-ink-700">
-                {preview.body || 'Start typing or pick a template…'}
-              </div>
+              {preview.body ? (
+                <div
+                  className="text-sm leading-relaxed text-ink-700 [&_a]:text-primary-600 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5"
+                  dangerouslySetInnerHTML={{ __html: sanitizeEmailHtml(preview.body) }}
+                />
+              ) : (
+                <div className="text-sm italic text-ink-300">Start typing or pick a template…</div>
+              )}
             </div>
             {resolved?.order && (
               <div className="mt-4 rounded-xl bg-ink-50 p-3 text-xs text-ink-600">

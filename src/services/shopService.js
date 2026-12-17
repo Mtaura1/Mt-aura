@@ -390,6 +390,8 @@ export const shopService = {
       // Branded confirmation email — fire-and-forget, recipient resolved
       // server-side from the order (never blocks the checkout).
       emailService.sendOrderEmail(order.order_number, 'order_placed')
+      // Owner sheet — full customer + order details to the store inbox.
+      emailService.sendOrderEmail(order.order_number, 'owner_order_placed')
 
       return { data: order }
     } catch (error) {
@@ -827,6 +829,8 @@ export const shopService = {
       // Branded confirmation email — works for guests too: the edge function
       // reads the recipient from the order's shipping address.
       emailService.sendOrderEmail(data?.order_number, 'order_placed')
+      // Owner sheet — full customer + order details to the store inbox.
+      emailService.sendOrderEmail(data?.order_number, 'owner_order_placed')
       return { data }
     } catch (error) {
       return { error: getErrorMessage(error) }
@@ -870,6 +874,8 @@ export const shopService = {
         p_amount: amount,
       })
       if (error) throw error
+      // Tell the owner a payment proof arrived so it can be verified fast.
+      emailService.sendOrderEmail(data?.order_number, 'owner_proof_submitted')
       return { data }
     } catch (error) {
       return { error: getErrorMessage(error) }

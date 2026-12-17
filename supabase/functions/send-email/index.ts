@@ -417,6 +417,166 @@ function plainTextOrder(order: Record<string, any>, items: Array<Record<string, 
   return lines.filter((l) => l !== '').join('\n')
 }
 
+/** {token} replacement for the editable owner templates (unknown tokens stay). */
+function fillTokens(text: string, vars: Record<string, string>): string {
+  return String(text || '').replace(/\{(\w+)\}/g, (raw, key) => {
+    const value = vars[key]
+    return value === undefined || value === null || String(value).trim() === '' ? raw : String(value)
+  })
+}
+
+/** Default owner templates — used when the setting is missing or empty. */
+const OWNER_TEMPLATES = {
+  owner_order_placed: {
+    subjectKey: 'owner_order_email_subject',
+    bodyKey: 'owner_order_email_body',
+    defaultSubject: 'New order {order_number} — {customer_full_name} ({order_total})',
+    defaultBody:
+      'You have a new order on MT Aura.\n\n' +
+      'Order: {order_number}\n' +
+      'Placed: {order_date}\n' +
+      'Customer: {customer_full_name}\n' +
+      'Phone: {customer_phone}\n' +
+      'Email: {customer_email}\n' +
+      'Payment method: {payment_method}\n' +
+      'Order total: {order_total}\n' +
+      'Delivery address: {shipping_address}\n\n' +
+      'The full item list and totals are below. Open Admin → Orders to start processing it.',
+  },
+  owner_proof_submitted: {
+    subjectKey: 'owner_proof_email_subject',
+    bodyKey: 'owner_proof_email_body',
+    defaultSubject: 'Payment proof submitted for {order_number} ({proof_amount})',
+    defaultBody:
+      '{customer_full_name} submitted a payment proof for order {order_number}.\n\n' +
+      'Order: {order_number}\n' +
+      'Customer: {customer_full_name}\n' +
+      'Phone: {proof_phone}\n' +
+      'Email: {customer_email}\n' +
+      'Proof amount: {proof_amount}\n' +
+      'Paid at: {proof_date}\n' +
+      'Transaction ID: {proof_transaction}\n' +
+      'Notes: {proof_notes}\n\n' +
+      'Review it in Admin → Orders → order detail → Payment proofs, then verify or reject it.',
+  },
+}
+
+/**
+ * Owner notification email — goes TO the store inbox with the full customer
+ * and order sheet. Subject + narrative come from the editable templates
+ * (Super Admin → Settings, {token} filled server-side); the structured blocks
+ * (items, totals, customer card) are always appended so nothing is missed.
+ */
+function buildOwnerEmail(
+  kind: 'owner_order_placed' | 'owner_proof_submitted',
+  order: Record<string, any>,
+  items: Array<Record<string, unknown>>,
+  proof: Record<string, any> | null,
+  ctx: { settings: Record<string, string>; replyTo: string }
+): { subject: string; html: string; text: string; title: string } {
+  const address = (order.shipping_address || {}) as Record<string, string>
+  const profile = (Array.isArray(order.customer) ? order.customer[0] : order.customer) || {}
+  const fullName = String(address.full_name || profile.full_name || '').trim()
+  const first = fullName.split(/\s+/)[0] || ''
+  const oneLineAddress = [
+    address.line1,
+    address.line2,
+    address.city,
+    address.state,
+    address.postal_code,
+    address.country,
+  ]
+    .filter((p) => p && String(p).trim())
+    .map((p) => String(p).trim())
+    .join(', ')
+  const method = PAYMENT_LABELS[order.payment_method] || order.payment_method || '—'
+  const vars: Record<string, string> = {
+    site_name: ctx.settings.site_name || 'MT Aura',
+    customer_full_name: fullName,
+    customer_name: first,
+    customer_email: String(address.email || profile.email || '').trim(),
+    customer_phone: String(address.phone || profile.phone || '').trim(),
+    order_number: String(order.order_number || ''),
+    order_status: String(order.status || ''),
+    payment_method: method,
+    order_total: fmtMoney(order.total),
+    order_date: fmtDate(order.created_at),
+    order_items: String((items || []).reduce((n: number, it) => n + (Number(it.quantity) || 0), 0)),
+    order_items_list: (items || [])
+      .map(
+        (it) =>
+          `${it.product_name}${it.variant_label ? ` (${it.variant_label})` : ''} × ${it.quantity} — ${fmtMoney(it.subtotal)}`
+      )
+      .join('\n'),
+    shipping_address: oneLineAddress,
+    tracking_number: String(order.tracking_number || ''),
+    proof_amount: proof?.amount != null ? fmtMoney(proof.amount) : 'not stated',
+    proof_date: String(proof?.payment_date || 'not stated'),
+    proof_transaction: String(proof?.transaction_id || 'not stated'),
+    proof_notes: String(proof?.notes || '—'),
+    proof_phone: String(proof?.uploaded_phone || address.phone || ''),
+    proof_status: String(proof?.status || 'pending'),
+    support_email: ctx.replyTo,
+  }
+
+  const tpl = OWNER_TEMPLATES[kind]
+  const subject = fillTokens(ctx.settings[tpl.subjectKey] || tpl.defaultSubject, vars)
+  const bodyText = fillTokens(ctx.settings[tpl.bodyKey] || tpl.defaultBody, vars)
+  const kicker = kind === 'owner_order_placed' ? 'New order received' : 'Payment proof submitted'
+
+  const customerCard = infoCard(
+    'Customer',
+    `<p style="margin:0;font-size:13px;font-weight:700;color:#1f2430;">${esc(fullName || 'Guest')}</p>` +
+      `<p style="margin:3px 0 0;font-size:12px;line-height:1.7;color:${TEXT_BODY};">` +
+      (vars.customer_phone
+        ? `Phone: <a href="tel:${esc(vars.customer_phone)}" style="color:${TEXT_BODY};text-decoration:none;">${esc(vars.customer_phone)}</a><br/>`
+        : '') +
+      (vars.customer_email ? `Email: ${esc(vars.customer_email)}<br/>` : '') +
+      `Address: ${esc(oneLineAddress || '—')}` +
+      `</p>`
+  )
+  const proofCard = proof
+    ? infoCard(
+        'Payment proof',
+        `<p style="margin:0;font-size:12px;line-height:1.8;color:${TEXT_BODY};">` +
+          `Amount: <b>${fmtMoney(proof.amount)}</b><br/>` +
+          `Paid at: ${esc(proof.payment_date || '—')}<br/>` +
+          `Transaction: ${esc(proof.transaction_id || '—')}<br/>` +
+          `Notes: ${esc(proof.notes || '—')}</p>`
+      )
+    : ''
+
+  const html = brandShell({
+    kicker,
+    heading: kind === 'owner_order_placed' ? 'You have a new order' : 'A customer submitted a payment proof',
+    accent: kind === 'owner_order_placed' ? ACCENT : '#7c3aed',
+    body:
+      `<div style="background:#fff4ec;border:1px solid #ffe1cc;border-radius:14px;padding:14px 18px;margin:0 0 14px;">` +
+      `<p style="margin:0;font-size:13px;line-height:1.9;color:#1f2430;white-space:pre-line;">${esc(bodyText)}</p></div>` +
+      `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>` +
+      `<td width="50%" valign="top" style="padding-right:5px;">${customerCard}</td>` +
+      `<td width="50%" valign="top" style="padding-left:5px;">${
+        proofCard ||
+        infoCard(
+          'Payment',
+          `<p style="margin:0;font-size:13px;font-weight:700;color:#1f2430;">${esc(method)}</p><p style="margin:4px 0 0;font-size:12px;color:${TEXT_BODY};">Status: ${esc(order.payment_status || 'pending')}</p>`
+        )
+      }</td>` +
+      `</tr></table>` +
+      `<div style="margin-top:14px;">${itemsTable(items)}${totalsBlock(order)}</div>`,
+    storeInbox: ctx.replyTo,
+    siteName: ctx.settings.site_name || 'MT Aura',
+    storeAddress: ctx.settings.store_address || 'Lahore, Punjab, Pakistan',
+  })
+  const text = `${bodyText}\n\n${plainTextOrder(order, items)}${proof ? `\n\nProof: amount ${vars.proof_amount}, paid at ${vars.proof_date}, txn ${vars.proof_transaction}` : ''}`
+  return {
+    subject,
+    html,
+    text,
+    title: `Owner — ${kind === 'owner_order_placed' ? 'new order' : 'proof submitted'} ${order.order_number}`,
+  }
+}
+
 /** Build the full branded email for one order moment. */
 function buildOrderEmail(
   kind: string,
@@ -685,6 +845,9 @@ const ORDER_EMAIL_KINDS = [
   'status_delivered',
   'status_cancelled',
   'tracking_added',
+  // Owner notifications — sent TO the store inbox with the full order sheet.
+  'owner_order_placed',
+  'owner_proof_submitted',
 ]
 
 const SETTINGS_KEYS = [
@@ -696,6 +859,11 @@ const SETTINGS_KEYS = [
   'bank_transfer_account_number',
   'bank_transfer_iban',
   'bank_transfer_instructions',
+  // Editable owner-notification templates (Super Admin → Settings).
+  'owner_order_email_subject',
+  'owner_order_email_body',
+  'owner_proof_email_subject',
+  'owner_proof_email_body',
 ]
 
 async function handleOrderEmail(
@@ -724,10 +892,22 @@ async function handleOrderEmail(
     ? order.shipping_address
     : {}) as Record<string, string>
   const profile = Array.isArray(order.customer) ? order.customer[0] : order.customer
-  const toEmail = String(address.email || profile?.email || '').trim()
-  const toName = String(address.full_name || profile?.full_name || '').trim()
+
+  // Owner notifications go TO the store inbox; customer emails to the buyer.
+  const isOwnerKind = kind === 'owner_order_placed' || kind === 'owner_proof_submitted'
+  const toEmail = isOwnerKind
+    ? ctx.storeBcc
+    : String(address.email || profile?.email || '').trim()
+  const toName = isOwnerKind
+    ? 'MT Aura Store'
+    : String(address.full_name || profile?.full_name || '').trim()
   if (!EMAIL_RE.test(toEmail)) {
-    return json(200, { ok: true, skipped: 'The order has no recipient email (guest without an email).' })
+    return json(200, {
+      ok: true,
+      skipped: isOwnerKind
+        ? 'No store inbox configured — set Settings → Support email.'
+        : 'The order has no recipient email (guest without an email).',
+    })
   }
 
   // Simple throttle — identical sends to the same inbox within 60s are skipped.
@@ -748,6 +928,19 @@ async function handleOrderEmail(
     .eq('order_id', order.id)
     .order('id')
 
+  // Latest payment proof — only needed for the owner proof notification.
+  let proof: Record<string, any> | null = null
+  if (kind === 'owner_proof_submitted') {
+    const { data: proofRow } = await serviceClient
+      .from('payment_proofs')
+      .select('payment_date, transaction_id, screenshot_path, notes, uploaded_phone, amount, status, created_at')
+      .eq('order_id', order.id)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+    proof = proofRow || null
+  }
+
   const { data: settingRows } = await serviceClient
     .from('platform_settings')
     .select('key, value')
@@ -759,10 +952,15 @@ async function handleOrderEmail(
     ).trim()
   }
 
-  const built = buildOrderEmail(kind, order as Record<string, any>, items || [], {
-    settings,
-    replyTo: ctx.replyTo,
-  })
+  const built = isOwnerKind
+    ? buildOwnerEmail(kind as 'owner_order_placed' | 'owner_proof_submitted', order as Record<string, any>, items || [], proof, {
+        settings,
+        replyTo: ctx.replyTo,
+      })
+    : buildOrderEmail(kind, order as Record<string, any>, items || [], {
+        settings,
+        replyTo: ctx.replyTo,
+      })
   if (!built.subject) return json(400, { ok: false, error: `Unknown order email kind "${kind}"` })
 
   const emailPayload: Record<string, unknown> = {
@@ -773,7 +971,11 @@ async function handleOrderEmail(
     text: built.text,
     reply_to: ctx.replyTo,
   }
-  if (COPY_TO_STORE && ctx.storeBcc) emailPayload.bcc = [ctx.storeBcc]
+  // BCC the store on customer emails; owner emails already GO to the store —
+  // adding the BCC would deliver the same email twice to the same inbox.
+  if (COPY_TO_STORE && ctx.storeBcc && toEmail.toLowerCase() !== ctx.storeBcc.toLowerCase()) {
+    emailPayload.bcc = [ctx.storeBcc]
+  }
 
   const { status, errorMessage, hint, resendId } = await deliverEmail(emailPayload)
 

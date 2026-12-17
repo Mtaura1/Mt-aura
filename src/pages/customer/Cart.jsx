@@ -61,11 +61,13 @@ const ADDRESS_RULES = {
   city: (v) => isRequired(v, 'City'),
   postal_code: (v) => isRequired(v, 'Postal code'),
   country: (v) => isRequired(v, 'Country'),
-  // Optional — but when typed it must look like an email, so the store team
-  // can reach the guest by email as well as phone.
-  email: (v) => (v && v.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim())
-    ? 'Enter a valid email (or leave it empty).'
-    : null),
+  // Required — every order (guest or member) gets its receipt and all status
+  // updates by email, so a reachable inbox must be on the order.
+  email: (v) => (!v || !v.trim()
+    ? 'Email is required — your receipt and order updates are sent there.'
+    : !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim())
+      ? 'Enter a valid email address.'
+      : null),
 }
 
 const addressOneLine = (a) =>
@@ -745,9 +747,10 @@ export default function Cart() {
                         />
                       </Field>
                       <Field
-                        label="Email (optional)"
+                        label="Email"
+                        required
                         error={guestErrors.email}
-                        hint="Add it if you want order updates by email too."
+                        hint="Your receipt and every order update are sent here."
                       >
                         <Input
                           type="email"

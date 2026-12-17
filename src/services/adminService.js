@@ -400,7 +400,7 @@ export const adminService = {
     }
   },
 
-  async updateOrderStatus(id, status, staffId) {
+  async updateOrderStatus(id, status, staffId, opts = {}) {
     try {
       const { data, error } = await supabase
         .from('orders')
@@ -415,7 +415,9 @@ export const adminService = {
       // guest orders with a NOT NULL violation.
       // Branded status email — fire-and-forget; the edge function resolves the
       // recipient (member profile or guest shipping email) from the order.
-      if (['confirmed', 'processing', 'shipped', 'delivered', 'cancelled'].includes(status)) {
+      // The staff member can skip it ("email the customer" checkbox).
+      const emailCustomer = opts?.emailCustomer !== false
+      if (emailCustomer && ['confirmed', 'processing', 'shipped', 'delivered', 'cancelled'].includes(status)) {
         emailService.sendOrderEmail(data.order_number, `status_${status}`)
       }
       return { data }
@@ -424,7 +426,7 @@ export const adminService = {
     }
   },
 
-  async updatePaymentStatus(orderId, paymentStatus) {
+  async updatePaymentStatus(orderId, paymentStatus, opts = {}) {
     try {
       const { data, error } = await supabase
         .from('orders')
@@ -434,9 +436,11 @@ export const adminService = {
         .single()
       if (error) throw error
       await supabase.from('payments').update({ status: paymentStatus }).eq('order_id', orderId)
-      // Branded payment email — customer learns the payment outcome instantly.
-      if (paymentStatus === 'paid') emailService.sendOrderEmail(data.order_number, 'payment_paid')
-      if (paymentStatus === 'refunded') emailService.sendOrderEmail(data.order_number, 'payment_refunded')
+      // Branded payment email — customer learns the payment outcome instantly
+      // (skipped when the staff member unticks "email the customer").
+      const emailCustomer = opts?.emailCustomer !== false
+      if (paymentStatus === 'paid' && emailCustomer) emailService.sendOrderEmail(data.order_number, 'payment_paid')
+      if (paymentStatus === 'refunded' && emailCustomer) emailService.sendOrderEmail(data.order_number, 'payment_refunded')
       return { data }
     } catch (error) {
       return { error: getErrorMessage(error) }

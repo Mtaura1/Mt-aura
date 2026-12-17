@@ -72,6 +72,9 @@ export default function OrderDetail() {
   const [notFound, setNotFound] = useState(false)
   const [pendingStatus, setPendingStatus] = useState(null)
   const [pendingPaymentStatus, setPendingPaymentStatus] = useState(null)
+  // Auto-checked for every status / payment update — the branded customer
+  // email goes out unless the staff member unticks it before confirming.
+  const [notifyCustomer, setNotifyCustomer] = useState(true)
   const [saving, setSaving] = useState(false)
   const [tracking, setTracking] = useState({ number: '', carrier: '' })
   const [savingTracking, setSavingTracking] = useState(false)
@@ -134,26 +137,34 @@ export default function OrderDetail() {
 
   const confirmStatusChange = async () => {
     setSaving(true)
-    const res = await adminService.updateOrderStatus(order.id, pendingStatus)
+    const res = await adminService.updateOrderStatus(order.id, pendingStatus, undefined, {
+      emailCustomer: notifyCustomer,
+    })
     setSaving(false)
     if (res.error) {
       toast.error(res.error)
       return
     }
-    toast.success(`Order status updated to "${ORDER_STATUS_MAP[pendingStatus]?.label}".`)
+    toast.success(
+      `Order status updated to "${ORDER_STATUS_MAP[pendingStatus]?.label}"${notifyCustomer ? ' — customer emailed.' : ' (customer email skipped).'}`
+    )
     setPendingStatus(null)
     load()
   }
 
   const confirmPaymentChange = async () => {
     setSaving(true)
-    const res = await adminService.updatePaymentStatus(order.id, pendingPaymentStatus)
+    const res = await adminService.updatePaymentStatus(order.id, pendingPaymentStatus, {
+      emailCustomer: notifyCustomer,
+    })
     setSaving(false)
     if (res.error) {
       toast.error(res.error)
       return
     }
-    toast.success(`Payment marked as "${PAYMENT_STATUS_MAP[pendingPaymentStatus]?.label}".`)
+    toast.success(
+      `Payment marked as "${PAYMENT_STATUS_MAP[pendingPaymentStatus]?.label}"${notifyCustomer ? ' — customer emailed.' : ' (customer email skipped).'}`
+    )
     setPendingPaymentStatus(null)
     load()
   }
@@ -463,7 +474,10 @@ export default function OrderDetail() {
                       key={s.value}
                       type="button"
                       disabled={active}
-                      onClick={() => setPendingStatus(s.value)}
+                      onClick={() => {
+                        setNotifyCustomer(true)
+                        setPendingStatus(s.value)
+                      }}
                       className={cn(
                         'flex flex-col items-center gap-1.5 rounded-xl border px-2 py-2.5 transition-all duration-200',
                         active
@@ -589,7 +603,10 @@ export default function OrderDetail() {
                 <p className="mb-1.5 text-sm font-medium text-ink-700">Payment status</p>
                 <Select
                   value={order.payment_status}
-                  onChange={(e) => setPendingPaymentStatus(e.target.value)}
+                  onChange={(e) => {
+                    setNotifyCustomer(true)
+                    setPendingPaymentStatus(e.target.value)
+                  }}
                   options={PAYMENT_STATUSES}
                   aria-label="Payment status"
                 />
@@ -702,29 +719,73 @@ export default function OrderDetail() {
         </div>
       </div>
 
-      {/* Status change confirmation */}
-      <ConfirmDialog
+      {/* Status change confirmation — with the email-customer switch */}
+      <Modal
         open={!!pendingStatus}
         onClose={() => setPendingStatus(null)}
-        onConfirm={confirmStatusChange}
-        loading={saving}
-        variant="primary"
+        size="sm"
         title="Update order status"
-        confirmText="Update status"
-        message={`Change status of ${order.order_number} to "${ORDER_STATUS_MAP[pendingStatus]?.label}"? The customer will be notified automatically.`}
-      />
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setPendingStatus(null)} disabled={saving}>
+              Cancel
+            </Button>
+            <Button variant="primary" onClick={confirmStatusChange} loading={saving}>
+              Update status
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm leading-relaxed text-ink-600">
+          Change status of <b>{order.order_number}</b> to
+          "<b>{ORDER_STATUS_MAP[pendingStatus]?.label}</b>"?
+        </p>
+        <label className="mt-4 flex cursor-pointer items-start gap-2.5 rounded-xl border border-ink-100 bg-ink-50/60 p-3">
+          <input
+            type="checkbox"
+            checked={notifyCustomer}
+            onChange={(e) => setNotifyCustomer(e.target.checked)}
+            className="mt-0.5 h-4 w-4 rounded border-ink-300 text-admin focus:ring-admin"
+          />
+          <span className="text-sm text-ink-700">
+            <b>Email the customer</b> about this update — untick to change the status silently.
+          </span>
+        </label>
+      </Modal>
 
-      {/* Payment change confirmation */}
-      <ConfirmDialog
+      {/* Payment change confirmation — with the email-customer switch */}
+      <Modal
         open={!!pendingPaymentStatus}
         onClose={() => setPendingPaymentStatus(null)}
-        onConfirm={confirmPaymentChange}
-        loading={saving}
-        variant="primary"
+        size="sm"
         title="Update payment status"
-        confirmText="Update payment"
-        message={`Mark the payment for ${order.order_number} as "${PAYMENT_STATUS_MAP[pendingPaymentStatus]?.label}"? The customer will be notified automatically.`}
-      />
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setPendingPaymentStatus(null)} disabled={saving}>
+              Cancel
+            </Button>
+            <Button variant="primary" onClick={confirmPaymentChange} loading={saving}>
+              Update payment
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm leading-relaxed text-ink-600">
+          Mark the payment for <b>{order.order_number}</b> as
+          "<b>{PAYMENT_STATUS_MAP[pendingPaymentStatus]?.label}</b>"?
+        </p>
+        <label className="mt-4 flex cursor-pointer items-start gap-2.5 rounded-xl border border-ink-100 bg-ink-50/60 p-3">
+          <input
+            type="checkbox"
+            checked={notifyCustomer}
+            onChange={(e) => setNotifyCustomer(e.target.checked)}
+            className="mt-0.5 h-4 w-4 rounded border-ink-300 text-admin focus:ring-admin"
+          />
+          <span className="text-sm text-ink-700">
+            <b>Email the customer</b> about this payment — untick to update silently.
+          </span>
+        </label>
+      </Modal>
 
       {/* Payment proof screenshot viewer */}
       <Modal open={!!proofViewer} onClose={() => setProofViewer(null)} title="Payment screenshot" size="lg">
