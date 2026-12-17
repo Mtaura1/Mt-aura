@@ -56,6 +56,19 @@ const json = (status: number, body: unknown) =>
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 /**
+ * Resend accepts recipients as plain strings only — the display name must go
+ * inline as "Name <email@example.com>". The { email, name } object shape
+ * (Nodemailer-style) is rejected with "The `to` field must be a `string`."
+ */
+function formatResendAddress(email: string, name: string): string {
+  const cleanName = String(name || '')
+    .replace(/["<>\\,:;]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return cleanName ? `${cleanName} <${email}>` : email
+}
+
+/**
  * Friendly next-step hints for the most common Resend failures. Returned to
  * the console alongside the raw error so admins can self-diagnose.
  */
@@ -225,7 +238,7 @@ Deno.serve(async (req) => {
   // ── Send through Resend ───────────────────────────────────────────────────
   const emailPayload: Record<string, unknown> = {
     from: FROM_EMAIL,
-    to: toName ? [{ email: to, name: toName }] : [to],
+    to: [toName ? formatResendAddress(to, toName) : to],
     subject,
     html,
     text,
