@@ -1,4 +1,5 @@
 import { supabase, getErrorMessage } from '../lib/supabase'
+import { emailService } from './emailService'
 
 /**
  * Admin operations service — products (scoped to the assigned admin),
@@ -412,6 +413,11 @@ export const adminService = {
       // which skips guest orders (no account → no notifications.user_id).
       // Inserting one here too would duplicate member notifications and crash
       // guest orders with a NOT NULL violation.
+      // Branded status email — fire-and-forget; the edge function resolves the
+      // recipient (member profile or guest shipping email) from the order.
+      if (['confirmed', 'processing', 'shipped', 'delivered', 'cancelled'].includes(status)) {
+        emailService.sendOrderEmail(data.order_number, `status_${status}`)
+      }
       return { data }
     } catch (error) {
       return { error: getErrorMessage(error) }
@@ -428,6 +434,9 @@ export const adminService = {
         .single()
       if (error) throw error
       await supabase.from('payments').update({ status: paymentStatus }).eq('order_id', orderId)
+      // Branded payment email — customer learns the payment outcome instantly.
+      if (paymentStatus === 'paid') emailService.sendOrderEmail(data.order_number, 'payment_paid')
+      if (paymentStatus === 'refunded') emailService.sendOrderEmail(data.order_number, 'payment_refunded')
       return { data }
     } catch (error) {
       return { error: getErrorMessage(error) }
@@ -456,6 +465,9 @@ export const adminService = {
           link: '/account/orders',
         })
       }
+      // Branded tracking email — also covers guest orders (email from the
+      // order's shipping address, resolved server-side).
+      if (trackingNumber?.trim()) emailService.sendOrderEmail(data.order_number, 'tracking_added')
       return { data }
     } catch (error) {
       return { error: getErrorMessage(error) }

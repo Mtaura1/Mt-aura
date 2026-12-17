@@ -220,6 +220,29 @@ export const emailService = {
     }
   },
 
+  // ── Transactional order emails ────────────────────────────────────────────
+  /**
+   * Fire-and-forget branded order email (confirmation, payment, status,
+   * tracking…). The edge function resolves the recipient + all details from
+   * the order itself and renders the template server-side, so the client only
+   * names the moment. NEVER throws — checkout and admin actions must not fail
+   * because an email did.
+   *   kinds: order_placed | payment_paid | payment_refunded |
+   *          status_confirmed | status_processing | status_shipped |
+   *          status_delivered | status_cancelled | tracking_added
+   */
+  async sendOrderEmail(orderNumber, kind) {
+    if (!orderNumber || !kind) return
+    try {
+      const { res, payload } = await this.callFunction({ orderEmail: { orderNumber, kind } })
+      if (!res.ok || payload?.ok === false) {
+        console.warn(`order email (${kind}) not sent:`, payload?.error || `HTTP ${res.status}`)
+      }
+    } catch (e) {
+      console.warn(`order email (${kind}) unreachable:`, e?.message || e)
+    }
+  },
+
   /**
    * Setup check — asks the edge function for the Resend config and the
    * verification status of every domain in the Resend account. Powers the

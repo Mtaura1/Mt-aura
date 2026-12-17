@@ -1,6 +1,7 @@
 import { supabase, getErrorMessage } from '../lib/supabase'
 import { formatVariantLabel, bulkLineTotal } from '../utils/format'
 import { marketService } from './marketService'
+import { emailService } from './emailService'
 
 const FALLBACK_SETTINGS = { shipping_fee: 250, free_shipping_threshold: 5000, tax_rate: 5 }
 
@@ -386,6 +387,10 @@ export const shopService = {
         link: '/account/orders',
       })
 
+      // Branded confirmation email — fire-and-forget, recipient resolved
+      // server-side from the order (never blocks the checkout).
+      emailService.sendOrderEmail(order.order_number, 'order_placed')
+
       return { data: order }
     } catch (error) {
       return { error: getErrorMessage(error) }
@@ -463,6 +468,7 @@ export const shopService = {
         type: 'order',
         link: '/account/orders',
       })
+      emailService.sendOrderEmail(data.order_number, 'status_cancelled')
       return { data }
     } catch (error) {
       return { error: getErrorMessage(error) }
@@ -818,6 +824,9 @@ export const shopService = {
         p_notes: notes || '',
       })
       if (error) throw error
+      // Branded confirmation email — works for guests too: the edge function
+      // reads the recipient from the order's shipping address.
+      emailService.sendOrderEmail(data?.order_number, 'order_placed')
       return { data }
     } catch (error) {
       return { error: getErrorMessage(error) }
