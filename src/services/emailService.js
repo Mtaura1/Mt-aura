@@ -206,9 +206,9 @@ export const emailService = {
     return parts.join(' — ') || fallback
   },
 
-  async sendEmail({ to, toName, subject, text, templateKey, templateTitle }) {
+  async sendEmail({ to, toName, subject, text, html, templateKey, templateTitle }) {
     try {
-      const { res, payload } = await this.callFunction({ to, toName, subject, text, templateKey, templateTitle })
+      const { res, payload } = await this.callFunction({ to, toName, subject, text, html, templateKey, templateTitle })
       if (res.status === 404) return { error: this.notDeployedMessage() }
       if (!res.ok || payload?.ok === false) {
         return { error: this.combineError(payload, `Sending failed (HTTP ${res.status}). Check Supabase → Edge Functions → Logs for details.`) }

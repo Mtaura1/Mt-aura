@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Send, Search, FileText, PenLine, CheckCircle2, XCircle, RefreshCw,
-  Wand2, Inbox, ChevronDown, ShieldCheck,
+  Wand2, Inbox, ChevronDown, ShieldCheck, FlaskConical,
 } from 'lucide-react'
 import { Button, Card, PageHeader, Input, Field, Textarea, Select, Modal, ConfirmDialog, Tabs, EmptyState, Skeleton, Badge } from '../../components/ui'
 import { emailService } from '../../services/emailService'
@@ -23,6 +23,60 @@ import { formatDateTime } from '../../utils/format'
  */
 
 const COMPOSE_EMPTY = { to: '', toName: '', subject: '', body: '', templateKey: '', templateTitle: '' }
+
+const escapeHtml = (s) =>
+  String(s || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+
+/**
+ * Stylish branded Welcome email used by the one-click "Send test email"
+ * button — same visual language as the store (dark header, MT Aura orange
+ * accent, rounded card). Everything is inline-styled so Gmail / Outlook
+ * render it without a stylesheet.
+ */
+function buildWelcomeTestHtml(name, email, storeInbox, siteUrl) {
+  const first = escapeHtml(String(name || '').trim().split(/\s+/)[0] || 'there')
+  return `<!DOCTYPE html>
+<html>
+  <body style="margin:0;padding:0;background:#f4f4f6;font-family:Arial,Helvetica,sans-serif;color:#1f2430;">
+    <div style="max-width:560px;margin:0 auto;padding:28px 16px;">
+      <div style="background:#ffffff;border-radius:18px;overflow:hidden;border:1px solid #e8e8ee;">
+        <div style="background:#14161c;padding:30px 28px 26px;">
+          <p style="margin:0;font-size:24px;font-weight:800;color:#ffffff;letter-spacing:1px;">MT AURA</p>
+          <p style="margin:6px 0 0;font-size:13px;color:#f97316;font-weight:700;letter-spacing:2px;text-transform:uppercase;">Welcome aboard</p>
+        </div>
+        <div style="height:4px;background:#f97316;"></div>
+        <div style="padding:28px 28px 10px;">
+          <p style="margin:0 0 14px;font-size:20px;font-weight:800;color:#111318;">Hi ${first},</p>
+          <p style="margin:0 0 14px;font-size:14px;line-height:1.7;color:#3f4654;">
+            Your MT Aura account is ready. Here is what you can expect from us:
+          </p>
+          <p style="margin:0;font-size:14px;line-height:1.9;color:#3f4654;">
+            <span style="color:#f97316;font-weight:800;">&#10022;</span>&nbsp; New arrivals every week<br/>
+            <span style="color:#f97316;font-weight:800;">&#10022;</span>&nbsp; Member-only prices and early sale access<br/>
+            <span style="color:#f97316;font-weight:800;">&#10022;</span>&nbsp; Order updates straight to this inbox
+          </p>
+          <p style="margin:18px 0 4px;font-size:12px;line-height:1.7;color:#8a8f9c;">
+            This is a test email sent by the MT Aura Email Center to ${escapeHtml(email)}.
+          </p>
+        </div>
+        <div style="padding:18px 28px 28px;">
+          <a href="${escapeHtml(siteUrl)}" style="display:inline-block;background:#f97316;color:#ffffff;font-weight:700;font-size:14px;text-decoration:none;padding:12px 26px;border-radius:999px;">Start shopping</a>
+        </div>
+        <div style="background:#fafafb;border-top:1px solid #eeeef3;padding:16px 28px 20px;">
+          <p style="margin:0;font-size:11px;color:#8a8f9c;line-height:1.7;">
+            MT Aura &middot; Lahore, Punjab, Pakistan<br/>
+            Questions? <a href="mailto:${escapeHtml(storeInbox)}" style="color:#f97316;text-decoration:none;">${escapeHtml(storeInbox)}</a>
+          </p>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>`
+}
 
 export default function EmailCenter() {
   const toast = useToast()
@@ -59,6 +113,11 @@ export default function EmailCenter() {
   const [checkRunning, setCheckRunning] = useState(false)
   const [checkResult, setCheckResult] = useState(null)
   const [checkError, setCheckError] = useState('')
+
+  // ── One-click test email state ──
+  const [testOpen, setTestOpen] = useState(false)
+  const [testForm, setTestForm] = useState({ email: '', name: '' })
+  const [testSending, setTestSending] = useState(false)
 
   // ── Sent log state ─────────────────────────────────────────────────────────
   const [logs, setLogs] = useState([])
@@ -222,6 +281,43 @@ export default function EmailCenter() {
     setCheckError('')
   }
 
+  // ── One-click test email ──
+  const openTest = () => {
+    setTestForm({ email: siteSettings?.support_email || '', name: '' })
+    setTestOpen(true)
+  }
+
+  const sendTestEmail = async () => {
+    const email = testForm.email.trim()
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      toast.error('Enter a valid recipient email')
+      return
+    }
+    setTestSending(true)
+    const name = testForm.name.trim()
+    const { error } = await emailService.sendEmail({
+      to: email,
+      toName: name,
+      subject: 'Welcome to MT Aura — account ready',
+      text:
+        `Hi ${name || 'there'},\n\n` +
+        'Welcome to MT Aura! Your account is ready — new arrivals every week, member-only prices ' +
+        'and order updates straight to this inbox.\n\n' +
+        `This styled test email was sent by the Email Center to ${email}.\n\n` +
+        `MT Aura · Lahore, Punjab, Pakistan · ${storeInbox}`,
+      html: buildWelcomeTestHtml(name, email, storeInbox, window.location.origin),
+      templateKey: 'test_welcome',
+      templateTitle: 'Test — Welcome (styled)',
+    })
+    setTestSending(false)
+    if (error) {
+      toast.error(error)
+      return
+    }
+    toast.success(`Test email sent to ${email} — check the inbox (and spam folder)`)
+    setTestOpen(false)
+  }
+
   // ── Template edit ──────────────────────────────────────────────────────────
   const openEdit = (tpl) => {
     setEditTarget(tpl)
@@ -263,6 +359,15 @@ export default function EmailCenter() {
       <PageHeader
         title="Email Center"
         subtitle="Send emails through Resend — 114 ready-made prompts with customer and order data autofilled."
+        actions={
+          <Button
+            variant="outline"
+            onClick={openTest}
+            title="Send the styled Welcome template to any inbox — one-click end-to-end test"
+          >
+            <FlaskConical className="h-4 w-4" /> Send test email
+          </Button>
+        }
       />
 
       <Tabs
@@ -765,6 +870,47 @@ export default function EmailCenter() {
             </label>
           </div>
         )}
+      </Modal>
+
+      {/* ══ Send test email modal ══ */}
+      <Modal
+        open={testOpen}
+        onClose={() => setTestOpen(false)}
+        title="Send a test email"
+        description="One click — sends the styled Welcome template so you can see exactly what a customer receives."
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setTestOpen(false)}>
+              Cancel
+            </Button>
+            <Button onClick={sendTestEmail} loading={testSending}>
+              <Send className="h-4 w-4" /> Send test
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <Field label="To (recipient email)" required>
+            <Input
+              type="email"
+              value={testForm.email}
+              onChange={(e) => setTestForm((f) => ({ ...f, email: e.target.value }))}
+              placeholder="your@gmail.com"
+            />
+          </Field>
+          <Field label="Recipient name (optional)">
+            <Input
+              value={testForm.name}
+              onChange={(e) => setTestForm((f) => ({ ...f, name: e.target.value }))}
+              placeholder="Tahir"
+            />
+          </Field>
+          <p className="rounded-xl bg-ink-50 px-3 py-2 text-xs leading-relaxed text-ink-500">
+            Sent from <span className="font-semibold text-ink-700">MT Aura &lt;noreply@mtaura.store&gt;</span> · replies go to{' '}
+            <span className="font-semibold text-ink-700">{storeInbox}</span>. If it lands in spam, mark it as “Not spam” —
+            first emails from a new domain often do.
+          </p>
+        </div>
       </Modal>
     </div>
   )
